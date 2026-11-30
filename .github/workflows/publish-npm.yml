@@ -10,10 +10,8 @@
 # 只做「发到 npm」这一段：tag、Release 由 publish.yml 负责，这里重复它们只会和
 # 已存在的 tag / Release 抢。
 #
-# 版本门禁：独立 job version-gate 用 dtapps/release-version-action@main 解析版本号
-# 并校验与 Tag 一致；publish-npm job needs: version-gate，门禁不通过就不发布。
-# 被 workflow_call 调用时，调用方 publish.yml 已经校验过 Tag，且调用方可能已经创建
-# 同名 Tag，因此这里的 validate 只在直接 workflow_dispatch 时执行，避免把正常补发判为重复。
+# 版本门禁：独立 job version-gate 只解析 npm 版本并检查公共源是否已存在；
+# 不校验 Git Tag 或 Release。publish-npm job needs: version-gate，查重后决定是否发布。
 #
 # 发布内容与另外两个源一致：package.json 的 files 字段决定（scripts/ + dist/），
 # 其中 dist/ 是 scripts/ 的压缩副本，发布前现生成。
@@ -79,7 +77,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 独立版本门禁：解析 Tag、校验与 Git Tag 的一致性；失败时 publish-npm job 不执行。
+  # 独立 npm 版本门禁：解析版本、检查公共源是否已存在；不校验 Git Tag。
   version-gate:
     runs-on: ubuntu-26.04
     container:
@@ -90,11 +88,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
-      tag: ${{ steps.version.outputs.TAG }}
-      channel: ${{ steps.version.outputs.CHANNEL }}
       dist_tag: ${{ steps.version.outputs.DIST_TAG }}
-      prerelease: ${{ steps.version.outputs.PRERELEASE }}
-      latest: ${{ steps.version.outputs.LATEST }}
       exists: ${{ steps.version_exists.outputs.exists }}
     env:
       VERSION: ${{ inputs.version }}
@@ -116,7 +110,7 @@ jobs:
           done < .version.env
 
       # 判断依据：npm 公共源的版本号（npm view 的 versions），不用 tag —— tag 会被
-      # 删/重建，同一提交上还可能有多个 tag。已存在则门禁跳过 Tag 校验，发布也全部跳过。
+      # 删/重建，同一提交上还可能有多个 tag。已存在则跳过发布。
       # 查询失败（网络/权限）按“不存在”继续，发布步骤自带版本冲突容错兜底。
       - name: 检查 npm 版本是否已存在
         id: version_exists
@@ -138,58 +132,17 @@ jobs:
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
           echo "包 ${NPMJS_NAME}@${CHECK_VERSION} 是否已存在：${exists}"
 
-      # 插件只做版本解析与 Tag 校验，不执行 git checkout，也不创建/删除 Release/Tag。
-      # 这里有意不传 commit 参数（已废弃）：Tag 由 resolve-version.sh 计算，Action 只校验它。
-      - name: 解析版本号（release-version-action）
-        id: resolve_version
-        uses: dtapps/release-version-action@main
-        with:
-          mode: parse
-          version: ${{ steps.version.outputs.TAG }}
-          fetch_tags: false
-
-      - name: 校验解析结果与 Tag 一致
-        shell: bash
-        env:
-          EXPECTED_TAG: ${{ steps.version.outputs.TAG }}
-          EXPECTED_VERSION: ${{ steps.version.outputs.VERSION }}
-          RESOLVED_TAG: ${{ steps.resolve_version.outputs.tag }}
-          RESOLVED_VERSION: ${{ steps.resolve_version.outputs.version }}
-        run: |
-          set -euo pipefail
-          if [ "$RESOLVED_TAG" != "$EXPECTED_TAG" ] || [ "$RESOLVED_VERSION" != "$EXPECTED_VERSION" ]; then
-            echo "::error::版本解析结果与 Tag 不一致：期望 ${EXPECTED_TAG}/${EXPECTED_VERSION}，实际 ${RESOLVED_TAG}/${RESOLVED_VERSION}"
-            exit 1
-          fi
-          echo "版本解析结果与 Tag 一致：${EXPECTED_TAG}"
-
-      # workflow_call 时调用方 publish.yml 已做 Tag 校验，且其 release job 可能已创建同名 Tag，
-      # 再校验会把正常补发判成重复；已存在的包版本也无需校验。
-      # nightly 允许同名 Tag 存在，因为调用方会删除旧 Release/Tag 再重建。
-      - name: 校验版本号与 Tag（release-version-action）
-        id: validate
-        if: github.event_name == 'workflow_dispatch' && steps.version_exists.outputs.exists != 'true'
-        uses: dtapps/release-version-action@main
-        with:
-          mode: validate
-          version: ${{ steps.resolve_version.outputs.tag }}
-          fetch_tags: true
-          allow_existing_nightly: ${{ steps.resolve_version.outputs.channel == 'nightly' }}
-
       - name: 版本门禁摘要
         shell: bash
         env:
           EXISTS: ${{ steps.version_exists.outputs.exists }}
-          TAG: ${{ steps.version.outputs.TAG }}
-          EVENT: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           set -euo pipefail
           if [ "$EXISTS" = "true" ]; then
-            echo "::notice::npm 公共源已有该版本，跳过 Tag 校验；发布 job 将跳过全部后续步骤"
-          elif [ "$EVENT" != "workflow_dispatch" ]; then
-            echo "::notice::workflow_call 由调用方 publish.yml 完成 Tag 校验，本工作流跳过重复校验：${TAG}"
+            echo "::notice::npm 公共源已有该版本，发布 job 将跳过全部后续步骤"
           else
-            echo "::notice::版本门禁通过：${TAG}"
+            echo "::notice::npm 公共源不存在该版本，允许发布：${VERSION}"
           fi
 
   publish-npm:

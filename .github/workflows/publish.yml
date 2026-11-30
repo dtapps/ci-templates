@@ -209,11 +209,10 @@ jobs:
           cat "$HOME/.npmrc"
 
       # 发布正文由 release-changelog-action（mode: changelog）生成；必须先于删除旧 tag，
-      # 否则会失去基准 Tag。Action 失败时兜底为“首次发布”，不阻断发布。
+      # 否则会失去基准 Tag。生成失败时阻断发布，避免正文缺失。
       - name: 生成 Release 正文
         id: changelog
         if: needs.version-gate.outputs.exists != 'true'
-        continue-on-error: true
         uses: dtapps/release-changelog-action@main
         with:
           mode: changelog
@@ -222,27 +221,6 @@ jobs:
           changelog_limit: 50
           fetch_tags: true
           fetch_history: true
-
-      - name: 准备发布正文
-        if: needs.version-gate.outputs.exists != 'true'
-        shell: bash
-        env:
-          BODY_FILE: ${{ steps.changelog.outputs.body_file }}
-        run: |
-          set -euo pipefail
-          if [ -z "$BODY_FILE" ] || [ ! -f "$BODY_FILE" ]; then
-            printf '首次发布\n' > RELEASE_BODY.md
-          fi
-
-      # 重跑同一版本时先删掉旧的 Release 与 tag，保证下面能重新创建。
-      - name: 删除同名旧 Release 与 tag（如果存在）
-        if: needs.version-gate.outputs.exists != 'true'
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_TO_DELETE: ${{ needs.version-gate.outputs.tag }}
-        run: sh scripts/ci/delete-release.sh --platform github --tag "$TAG_TO_DELETE"
 
       # 包内的 dist/ 是 scripts/ 的压缩副本（make minify-shell 的产物），
       # 平时被 .gitignore 忽略，发布前现生成；生成失败说明脚本本身有问题，直接拦住发布。
@@ -282,8 +260,8 @@ jobs:
           name: CITemplates ${{ needs.version-gate.outputs.tag }}
           prerelease: ${{ needs.version-gate.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.version-gate.outputs.latest }}
-          # 正文来自上面的 release-changelog-action；文件不存在时已兜底为“首次发布”
-          body_path: RELEASE_BODY.md
+          # 正文来自上面的 release-changelog-action
+          body_path: ${{ steps.changelog.outputs.body_file }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

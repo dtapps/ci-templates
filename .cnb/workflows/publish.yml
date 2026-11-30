@@ -230,12 +230,11 @@
       script: echo "包版本已存在，跳过后续全部步骤"
 
     # 发布正文由 release-changelog 插件（mode: changelog）生成；必须先于删除旧 tag，
-    # 否则会失去基准 Tag。失败时兜底为“首次发布”，不阻断发布。
+    # 否则会失去基准 Tag。生成失败时阻断发布，避免正文缺失。
     - name: 生成 Release 正文
       if: |
         [ "$VERSION_EXISTS" != "true" ]
       image: docker.cnb.cool/dtapp/plugins/release-changelog:latest
-      allowFailure: true
       settings:
         mode: changelog
         version: $TAG
@@ -247,22 +246,6 @@
         body_file: RELEASE_BODY_FILE
         previous_tag: PREVIOUS_TAG
         commit_count: RELEASE_COMMIT_COUNT
-
-    - name: 准备发布参数
-      if: |
-        [ "$VERSION_EXISTS" != "true" ]
-      script: |
-        if [ ! -f LATEST_CHANGELOG.md ]; then
-          echo "首次发布" > LATEST_CHANGELOG.md
-        fi
-
-    # 重跑同一版本时先删掉旧的 Release 与 tag，保证下面能重新创建。
-    # tag 也可能已经被删过，这里允许失败，不阻断发布。
-    - name: 删除同名旧 Release 与 tag（如果存在）
-      if: |
-        [ "$VERSION_EXISTS" != "true" ]
-      allowFailure: true
-      script: sh scripts/ci/delete-release.sh --platform cnb --tag "$TAG"
 
     # 包内的 dist/ 是 scripts/ 的压缩副本（make minify-shell 的产物），
     # 平时被 .gitignore 忽略，发布前现生成；生成失败说明脚本本身有问题，直接拦住发布。
@@ -291,6 +274,7 @@
       options:
         tag: $TAG
         title: CITemplates $TAG
+        # git:release 会把 relative path 拼到 /workspace；插件输出是绝对路径，不能直接复用。
         descriptionFromFile: LATEST_CHANGELOG.md
         preRelease: $PRERELEASE
         latest: $LATEST
