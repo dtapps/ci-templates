@@ -1,6 +1,6 @@
 # ci-templates
 
-CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通过 `.cnb.yml` 的 `include` 引用本仓库的 YAML，即可复用代码评审、安全扫描、SCA、Code Wiki 与知识库构建，并把结果统一推送到企业微信 / 飞书 / 钉钉。
+CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通过 `.cnb.yml` 的 `include` 引用本仓库的 YAML，即可复用代码评审、安全扫描、SCA、Code Wiki、知识库构建与 Release / 公告清理，并把结果统一推送到企业微信 / 飞书 / 钉钉。
 
 [![CNB 访问](https://commit.cool/badge/visit/dtapp/ci-templates)](https://cnb.cool/dtapp/ci-templates) [![CNB 仓库年龄](https://commit.cool/badge/age/dtapp/ci-templates)](https://cnb.cool/dtapp/ci-templates) [![CNB 主要语言](https://commit.cool/badge/language/dtapp/ci-templates)](https://cnb.cool/dtapp/ci-templates) [![CNB 许可证](https://commit.cool/badge/license/dtapp/ci-templates)](https://cnb.cool/dtapp/ci-templates)
 
@@ -8,14 +8,57 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 
 ## 模板一览
 
-| 文件                       | 触发事件                           | 作用                                                                                               |
-|----------------------------|------------------------------------|----------------------------------------------------------------------------------------------------|
-| `code-review.yml`          | `pull_request`                     | 调用 `cnbcool/code-review` 做 AI 代码评审，输出 `code_review.json`，渲染后通知三个 IM 平台         |
-| `cnb-sechook.yml`          | `pull_request`                     | 读取 `cnbcool/cnb-sechook` 生成的 `sec_overview.md`，汇总敏感信息与漏洞统计并通知                  |
-| `sca.yml`                  | `push`、`pull_request.target`      | 开源组件漏洞 / License 全量与增量扫描、SBOM 生成；PR 侧开启 `high` 门禁，结果通过 `endStages` 通知 |
-| `code-security-config.yml` | `pull_request`                     | 调用 `cnbcool/code-security-config validate` 自检代码安全扫描配置                                  |
-| `codewiki.yml`             | `tag_push`、`web_trigger_codewiki` | 生成 Code Wiki，文档写入 `/${CNB_BUILD_WORKSPACE}/${CNB_REPO_SLUG}/codewiki`                       |
-| `knowledge-base.yml`       | `push`、`tag_push`、`issue.*`      | 构建知识库，并在 Issue 创建 / 关闭 / 重开 / 更新 / 评论时同步                                      |
+| 文件                              | 触发事件                                             | 作用                                                                                               |
+|-----------------------------------|------------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `code-review.yml`                 | `pull_request`                                       | 调用 `cnbcool/code-review` 做 AI 代码评审，输出 `code_review.json`，渲染后通知三个 IM 平台         |
+| `cnb-sechook.yml`                 | `pull_request`                                       | 读取 `cnbcool/cnb-sechook` 生成的 `sec_overview.md`，汇总敏感信息与漏洞统计并通知                  |
+| `sca.yml`                         | `push`、`pull_request.target`                        | 开源组件漏洞 / License 全量与增量扫描、SBOM 生成；PR 侧开启 `high` 门禁，结果通过 `endStages` 通知 |
+| `code-security-config.yml`        | `pull_request`                                       | 调用 `cnbcool/code-security-config validate` 自检代码安全扫描配置                                  |
+| `codewiki.yml`                    | `tag_push`、`web_trigger_codewiki`                   | 生成 Code Wiki，文档写入 `/${CNB_BUILD_WORKSPACE}/${CNB_REPO_SLUG}/codewiki`                       |
+| `knowledge-base.yml`              | `push`、`tag_push`、`issue.*`                        | 构建知识库，并在 Issue 创建 / 关闭 / 重开 / 更新 / 评论时同步                                      |
+| `release-cleanup.yml`             | `crontab`、`web_trigger_release_cleanup`             | `by_count` 保留最近 3 个，同时清理 Git Tag                                                         |
+| `release-cleanup-by-count-5.yml`  | `crontab`、`web_trigger_release_cleanup_by_count_5`  | `by_count` 保留最近 5 个，同时清理 Git Tag                                                         |
+| `release-cleanup-by-count-10.yml` | `crontab`、`web_trigger_release_cleanup_by_count_10` | `by_count` 保留最近 10 个，同时清理 Git Tag                                                        |
+| `release-cleanup-by-count-20.yml` | `crontab`、`web_trigger_release_cleanup_by_count_20` | `by_count` 保留最近 20 个，同时清理 Git Tag                                                        |
+| `release-cleanup-by-count-30.yml` | `crontab`、`web_trigger_release_cleanup_by_count_30` | `by_count` 保留最近 30 个，同时清理 Git Tag                                                        |
+| `release-cleanup-by-count-50.yml` | `crontab`、`web_trigger_release_cleanup_by_count_50` | `by_count` 保留最近 50 个，同时清理 Git Tag                                                        |
+| `release-cleanup-by-days-30.yml`  | `crontab`、`web_trigger_release_cleanup_by_days_30`  | `by_days` 保留最近 30 天，只删 Release 不动 Git Tag                                                |
+| `release-cleanup-by-days.yml`     | `crontab`、`web_trigger_release_cleanup_by_days`     | `by_days` 保留最近 90 天，只删 Release 不动 Git Tag                                                |
+| `release-cleanup-by-days-180.yml` | `crontab`、`web_trigger_release_cleanup_by_days_180` | `by_days` 保留最近 180 天，只删 Release 不动 Git Tag                                               |
+| `release-cleanup-regex.yml`       | `crontab`、`web_trigger_release_cleanup_regex`       | `regex` 清理 `test-` / `tmp-` / `ci-` / `dev-` 开头的版本，正式版不受影响                          |
+| `release-cleanup-dry-run.yml`     | `crontab`、`web_trigger_release_cleanup_dry_run`     | 预演模板：`dry_run: true`，只列出待删除清单，不执行删除                                            |
+| `announcement-cleanup.yml`        | `crontab`、`web_trigger_announcement_cleanup`        | 关闭超过 7 天未更新、带「发版公告」标签的 Issue                                                    |
+
+### Release 清理模板怎么选
+
+这些 Release 清理模板互斥，**按仓库节奏只 `include` 一个**；同时引入多个会在不同时间反复清理同一批版本，规则还会互相覆盖。
+
+| 模板                              | 清理规则                                           | 删除范围      | 推荐场景                                        |
+|-----------------------------------|----------------------------------------------------|---------------|-------------------------------------------------|
+| `release-cleanup.yml`             | `by_count`，`keep: 3`                              | Release + Tag | 每天多次构建，只保留最近几个用于回滚            |
+| `release-cleanup-by-count-5.yml`  | `by_count`，`keep: 5`                              | Release + Tag | 每天 1 次构建，保留约一周                       |
+| `release-cleanup-by-count-10.yml` | `by_count`，`keep: 10`                             | Release + Tag | 每天 1 次构建，保留约两周                       |
+| `release-cleanup-by-count-20.yml` | `by_count`，`keep: 20`                             | Release + Tag | 每天多次构建，保留约三周                        |
+| `release-cleanup-by-count-30.yml` | `by_count`，`keep: 30`                             | Release + Tag | 每天多次构建，保留约一个月                      |
+| `release-cleanup-by-count-50.yml` | `by_count`，`keep: 50`                             | Release + Tag | 需要长期回溯旧构建，又不想无限堆积              |
+| `release-cleanup-by-days-30.yml`  | `by_days`，`days: 30`                              | 仅 Release    | 只关心最近一个月的构建                          |
+| `release-cleanup-by-days.yml`     | `by_days`，`days: 90`                              | 仅 Release    | 发版节奏不固定，按数量不好估算保留窗口          |
+| `release-cleanup-by-days-180.yml` | `by_days`，`days: 180`                             | 仅 Release    | 低频发版，需要保留半年                          |
+| `release-cleanup-regex.yml`       | `regex`，按 `test` / `tmp` / `ci` / `dev` 前缀匹配 | Release + Tag | 手工测试版本堆积，想按名字清掉而不碰正式版      |
+| `release-cleanup-dry-run.yml`     | `by_count`，`keep: 5`，`dry_run`                   | 只列不删      | 首次接入或修改 `keep` / `days` / `regex` 后预演 |
+
+选择建议：
+
+- 不知道选哪个就先 `include` `release-cleanup-dry-run.yml`，跑一次看日志里的「计划删除」清单，再换成真实模板。
+- 数量档之间只有 `keep` 不同，天数档之间只有 `days` 不同；没有想要的数字时，复制最接近的模板改一个数字即可。
+- 所有模板的 `protect` 都会保住正式版、`latest` / `stable` 与 `rc` / `beta` / `alpha`，`by_count` 下受保护版本不占保留名额。
+- `delete_git_tag: true` 删除 Tag 不可恢复；`by_days` 模板默认只删 Release，需要连 Tag 一起清时再改。
+- 所有模板的定时任务统一为每天 `02:00`（`crontab: 0 2 * * *`），与 `release-cleanup.yml` 保持一致。
+
+```yaml
+include:
+  - https://cnb.cool/dtapp/ci-templates/-/blob/main/release-cleanup-by-count-10.yml
+```
 
 ## 在业务仓库中接入
 

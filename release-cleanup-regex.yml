@@ -1,0 +1,32 @@
+# 清理测试 / 临时版本（按名称匹配，不看时间与数量）
+# 只删 test-、tmp-、ci-、dev- 开头且未命中 protect 的 Release 与 Git Tag，
+# 正式版、latest/stable、rc/beta/alpha 一律保留；
+# dry_run 必须显式为 false，否则插件默认只列出待删除版本。
+# 首次接入建议先把 dry_run 改成 true 预演，核对候选清单后再改回 false。
+# https://docs.cnb.cool/zh/plugin/public/open-source/release-cleaner.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.release_cleanup_regex: &release_cleanup_regex
+  name: 测试版本清理
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 清理 test / tmp / ci / dev 版本
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      settings:
+        mode: regex
+        regex: '^(test|tmp|ci|dev)[-_]'
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
+        delete_git_tag: true
+        dry_run: false
+'**':
+  # 自定义事件
+  web_trigger_release_cleanup_regex:
+    - *release_cleanup_regex
+# 定时任务事件
+main:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_regex
+# 定时任务事件
+master:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_regex

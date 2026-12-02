@@ -1,0 +1,31 @@
+# 按数量清理旧版本（保留最近 5 个）
+# 与 release-cleanup.yml 的差别只有 keep；protect 保住正式版、latest/stable 与 rc/beta/alpha，
+# 保留名额只作用于 nightly / preview 这类未受保护的版本。
+# dry_run 必须显式为 false，否则插件默认只列出待删除版本。
+# https://docs.cnb.cool/zh/plugin/public/open-source/release-cleaner.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.release_cleanup_by_count_5: &release_cleanup_by_count_5
+  name: 旧版本清理（保留 5 个）
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 按数量清理（只保留最近 5 个）
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      settings:
+        mode: by_count
+        keep: 5
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
+        delete_git_tag: true
+        dry_run: false
+'**':
+  # 自定义事件
+  web_trigger_release_cleanup_by_count_5:
+    - *release_cleanup_by_count_5
+# 定时任务事件
+main:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_by_count_5
+# 定时任务事件
+master:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_by_count_5

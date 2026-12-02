@@ -1,0 +1,31 @@
+# 预演模板：只输出待删除清单，不删除任何 Release / Git Tag
+# 用于首次接入、或调整 keep / days / regex 之后核对候选清单；
+# 核对无误后改用对应的真实清理模板，或只把 dry_run 改成 false。
+# protect 保住正式版、latest/stable 与 rc/beta/alpha。
+# https://docs.cnb.cool/zh/plugin/public/open-source/release-cleaner.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.release_cleanup_dry_run: &release_cleanup_dry_run
+  name: Release 清理预演
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 预演清理（只列计划，不删除）
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      settings:
+        mode: by_count
+        keep: 5
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
+        delete_git_tag: true
+        dry_run: true
+'**':
+  # 自定义事件
+  web_trigger_release_cleanup_dry_run:
+    - *release_cleanup_dry_run
+# 定时任务事件
+main:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_dry_run
+# 定时任务事件
+master:
+  'crontab: 0 2 * * *':
+    - *release_cleanup_dry_run
