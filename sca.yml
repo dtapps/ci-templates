@@ -166,3 +166,6 @@
   # PR 创建、重新打开、源分支 push
   pull_request.target:
     - *sca_diff
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_sca:
+    - *sca_full

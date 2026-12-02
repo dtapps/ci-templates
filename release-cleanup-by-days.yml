@@ -21,6 +21,9 @@
   # 自定义事件
   web_trigger_release_cleanup_by_days:
     - *release_cleanup_by_days
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release_cleanup_by_days:
+    - *release_cleanup_by_days
 # 定时任务事件
 main:
   'crontab: 0 2 * * *':

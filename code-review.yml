@@ -103,3 +103,6 @@
   # PR 创建、重新打开、源分支 push
   pull_request:
     - *code_review
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_code_review:
+    - *code_review

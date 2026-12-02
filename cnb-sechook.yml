@@ -70,3 +70,6 @@
   # PR 创建、重新打开、源分支 push
   pull_request:
     - *cnb_sechook
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_cnb_sechook:
+    - *cnb_sechook

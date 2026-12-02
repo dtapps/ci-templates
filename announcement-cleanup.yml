@@ -73,6 +73,9 @@
   # 自定义事件
   web_trigger_announcement_cleanup:
     - *announcement_cleanup
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_announcement_cleanup:
+    - *announcement_cleanup
 # 定时任务事件
 main:
   'crontab: 0 1 * * *':

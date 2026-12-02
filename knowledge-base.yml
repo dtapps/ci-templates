@@ -36,6 +36,9 @@
   # Tag push 时触发
   tag_push:
     - *knowledge_base
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_knowledge_base:
+    - *knowledge_base
 $:
   # Issue 创建时
   issue.open:

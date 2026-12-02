@@ -12,3 +12,6 @@
   # PR 创建、重新打开、源分支 push
   pull_request:
     - *code_security_config
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_code_security_config:
+    - *code_security_config

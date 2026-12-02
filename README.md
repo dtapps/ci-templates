@@ -29,6 +29,8 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 | `release-cleanup-dry-run.yml`     | `crontab`、`web_trigger_release_cleanup_dry_run`     | 预演模板：`dry_run: true`，只列出待删除清单，不执行删除                                            |
 | `announcement-cleanup.yml`        | `crontab`、`web_trigger_announcement_cleanup`        | 关闭超过 7 天未更新、带「发版公告」标签的 Issue                                                    |
 
+> 除表中事件外，每个模板还注册了 `api_trigger*` 事件，可通过 OPENAPI 或 `cnb:trigger` 手动执行，见 [API 触发](#api-触发)。
+
 ### Release 清理模板怎么选
 
 这些 Release 清理模板互斥，**按仓库节奏只 `include` 一个**；同时引入多个会在不同时间反复清理同一批版本，规则还会互相覆盖。
@@ -80,6 +82,60 @@ include:
 - 渲染脚本默认不在业务仓库中；stage 会在 `scripts/ci/render-ci-notice.sh` 不存在时从 `https://cnb.cool/dtapp/ci-templates/-/git/raw/main/scripts/ci/render-ci-notice.sh` 下载，因此构建环境需要能访问 `cnb.cool`。也可以提前把脚本复制到目标仓库的同名路径，跳过下载。
 
 更多背景见 CNB 文档：[文件引用](https://docs.cnb.cool/zh/build/file-reference.html)、[语法手册 · include](https://docs.cnb.cool/zh/build/grammar.html#include)、[触发规则](https://docs.cnb.cool/zh/build/trigger-rule.html)。
+
+## API 触发
+
+每个模板都在 `'**'` 下额外注册了一个 `api_trigger*` 事件（CNB 要求事件名以 `api_trigger` 或 `api_trigger_` 开头），因此除了原有的 `push` / `pull_request` / `crontab` / `web_trigger`，还可以通过 API 手动执行：
+
+| 模板                              | API 事件名                                |
+|-----------------------------------|-------------------------------------------|
+| `code-review.yml`                 | `api_trigger_code_review`                 |
+| `cnb-sechook.yml`                 | `api_trigger_cnb_sechook`                 |
+| `sca.yml`                         | `api_trigger_sca`                         |
+| `code-security-config.yml`        | `api_trigger_code_security_config`        |
+| `codewiki.yml`                    | `api_trigger_codewiki`                    |
+| `knowledge-base.yml`              | `api_trigger_knowledge_base`              |
+| `announcement-cleanup.yml`        | `api_trigger_announcement_cleanup`        |
+| `release-cleanup.yml`             | `api_trigger_release_cleanup`             |
+| `release-cleanup-by-count-5.yml`  | `api_trigger_release_cleanup_by_count_5`  |
+| `release-cleanup-by-count-10.yml` | `api_trigger_release_cleanup_by_count_10` |
+| `release-cleanup-by-count-20.yml` | `api_trigger_release_cleanup_by_count_20` |
+| `release-cleanup-by-count-30.yml` | `api_trigger_release_cleanup_by_count_30` |
+| `release-cleanup-by-count-50.yml` | `api_trigger_release_cleanup_by_count_50` |
+| `release-cleanup-by-days-30.yml`  | `api_trigger_release_cleanup_by_days_30`  |
+| `release-cleanup-by-days.yml`     | `api_trigger_release_cleanup_by_days`     |
+| `release-cleanup-by-days-180.yml` | `api_trigger_release_cleanup_by_days_180` |
+| `release-cleanup-regex.yml`       | `api_trigger_release_cleanup_regex`       |
+| `release-cleanup-dry-run.yml`     | `api_trigger_release_cleanup_dry_run`     |
+
+调用方式一：OPENAPI / curl（令牌需要 `repo-cnb-trigger:rw` 权限）：
+
+```sh
+curl -sS -X POST "https://api.cnb.cool/<repo-slug>/-/build/start" \
+  -H "Authorization: Bearer $CNB_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"branch":"main","event":"api_trigger_release_cleanup_by_count_10","title":"手动清理 Release"}'
+```
+
+调用方式二：流水线内使用内置步骤 `cnb:trigger` 跨仓库触发：
+
+```yaml
+main:
+  push:
+    - stages:
+        - name: 触发清理
+          type: cnb:trigger
+          options:
+            slug: dtapp/your-repo
+            branch: main
+            event: api_trigger_release_cleanup_by_count_10
+```
+
+注意：
+
+- `api_trigger` 可以指定 `branch` / `sha`，实际执行的是该版本上的模板配置。
+- API 触发没有 PR 上下文（`CNB_PULL_REQUEST_*` 为空），依赖 PR 的功能（PR 评论、增量扫描基线）可能不可用；`sca` 的 API 事件固定走全量扫描。
+- 清理类模板的 API 事件与定时任务复用同一份配置，`dry_run` / `keep` / `days` 不因触发方式改变。
 
 ## 通知正文渲染脚本
 
