@@ -72,10 +72,12 @@ YAMLFMT_ARGS=()
 YAML_TARGETS=(
   ".cnb"
   ".github"
+  "announcement-cleanup.yml"
   "cnb-sechook.yml"
   "code-review.yml"
   "code-security-config.yml"
   "codewiki.yml"
+  "release-cleanup.yml"
   "sca.yml"
 )
 YAML_EXCLUDES=()

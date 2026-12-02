@@ -1,9 +1,10 @@
 include:
   - .cnb/workflows/publish.yml
-  - .cnb/workflows/release-cleanup.yml
+  - 'announcement-cleanup.yml'
   - 'cnb-sechook.yml'
   - 'code-review.yml'
   - 'code-security-config.yml'
   - 'codewiki.yml'
   - 'knowledge-base.yml'
+  - 'release-cleanup.yml'
   - 'sca.yml'

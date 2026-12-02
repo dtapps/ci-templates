@@ -2,117 +2,53 @@
 # https://docs.cnb.cool/zh/ai/knowledge-base.html
 # https://docs.cnb.cool/zh/build/internal-steps/knowledge/update.html
 # https://docs.cnb.cool/zh/build/trigger-rule.html
+.knowledge_base_options: &knowledge_base_options
+  # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
+  include:
+    - '**/**.md'
+  # 是否启用 Issue 同步功能
+  issueSyncEnabled: true
+  # 是否忽略文档处理失败
+  ignoreProcessFailures: true
+
+.knowledge_base: &knowledge_base
+  name: 知识库构建
+  stages:
+    - name: 知识库构建
+      image: cnbcool/knowledge-base:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
+      settings: *knowledge_base_options
+
+.knowledge_base_issue: &knowledge_base_issue
+  name: 知识库构建
+  stages:
+    - name: 知识库构建
+      type: knowledge:update
+      # 是否允许当前流水线失败
+      allowFailure: true
+      options: *knowledge_base_options
+
 '**':
   # 分支推送时触发
   push:
-    - name : 知识库构建
-      stages:
-        - name: 知识库构建
-          image: cnbcool/knowledge-base:latest
-          # 是否允许当前流水线失败
-          allowFailure: true
-          settings:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base
   # Tag push 时触发
   tag_push:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          image: cnbcool/knowledge-base:latest
-          # 是否允许当前流水线失败
-          allowFailure: true
-          settings:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base
 $:
   # Issue 创建时
   issue.open:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          type: knowledge:update
-          # 是否允许当前流水线失败
-          allowFailure: true
-          options:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base_issue
   # Issue 关闭时
   issue.close:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          type: knowledge:update
-          # 是否允许当前流水线失败
-          allowFailure: true
-          options:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base_issue
   # Issue 重新打开时
   issue.reopen:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          type: knowledge:update
-          # 是否允许当前流水线失败
-          allowFailure: true
-          options:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base_issue
   # 名称、描述、处理人、标签、优先级变更时
   issue.update:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          type: knowledge:update
-          # 是否允许当前流水线失败
-          allowFailure: true
-          options:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base_issue
   # Issue 评论时
   issue.comment:
-    - name: 知识库构建
-      stages:
-        - name: 知识库构建
-          type: knowledge:update
-          # 是否允许当前流水线失败
-          allowFailure: true
-          options:
-            # 指定需要包含的文件，使用 Glob 模式匹配，默认为 **/**.md， 支持数组或逗号分隔
-            include:
-              - '**/**.md'
-            # 是否启用 Issue 同步功能
-            issueSyncEnabled: true
-            # 是否忽略文档处理失败
-            ignoreProcessFailures: true
+    - *knowledge_base_issue
