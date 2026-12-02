@@ -1,5 +1,6 @@
 include:
   - .cnb/workflows/publish.yml
+  - .cnb/workflows/release-cleanup.yml
   - 'cnb-sechook.yml'
   - 'code-review.yml'
   - 'code-security-config.yml'
