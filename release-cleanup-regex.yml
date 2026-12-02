@@ -12,6 +12,8 @@
   stages:
     - name: 清理 test / tmp / ci / dev 版本
       image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         mode: regex
         regex: '^(test|tmp|ci|dev)[-_]'

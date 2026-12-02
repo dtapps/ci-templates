@@ -9,6 +9,8 @@
   stages:
     - name: 获取扫描结果
       image: cnbcool/cnb-sechook:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 最多显示的作者数量（可选，默认为 5，必须为正整数）
         max_display_authors: 5

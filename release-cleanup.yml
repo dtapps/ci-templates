@@ -10,6 +10,8 @@
   stages:
     - name: 清理旧 nightly（只保留最近 3 个）
       image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         mode: by_count
         keep: 3

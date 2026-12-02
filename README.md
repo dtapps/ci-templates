@@ -16,7 +16,8 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 | `code-security-config.yml`        | `pull_request`                                       | 调用 `cnbcool/code-security-config validate` 自检代码安全扫描配置                                  |
 | `codewiki.yml`                    | `web_trigger_codewiki`                               | 生成 Code Wiki，文档写入 `/${CNB_BUILD_WORKSPACE}/${CNB_REPO_SLUG}/codewiki`                       |
 | `codewiki-tag-push.yml`           | `tag_push`、`web_trigger_codewiki`                   | 同 `codewiki.yml`，额外在 Tag push 时生成                                                          |
-| `knowledge-base.yml`              | `push`、`tag_push`、`issue.*`                        | 构建知识库，并在 Issue 创建 / 关闭 / 重开 / 更新 / 评论时同步                                      |
+| `knowledge-base.yml`              | `push`、`issue.*`                                    | 构建知识库，并在 Issue 创建 / 关闭 / 重开 / 更新 / 评论时同步                                      |
+| `knowledge-base-tag-push.yml`     | `push`、`tag_push`、`issue.*`                        | 同 `knowledge-base.yml`，额外在 Tag push 时同步                                                    |
 | `release-cleanup.yml`             | `crontab`、`web_trigger_release_cleanup`             | `by_count` 保留最近 3 个，同时清理 Git Tag                                                         |
 | `release-cleanup-by-count-5.yml`  | `crontab`、`web_trigger_release_cleanup_by_count_5`  | `by_count` 保留最近 5 个，同时清理 Git Tag                                                         |
 | `release-cleanup-by-count-10.yml` | `crontab`、`web_trigger_release_cleanup_by_count_10` | `by_count` 保留最近 10 个，同时清理 Git Tag                                                        |
@@ -32,7 +33,7 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 
 > 除表中事件外，每个模板还注册了 `api_trigger*` 事件，可通过 OPENAPI 或 `cnb:trigger` 手动执行，见 [API 触发](#api-触发)。
 >
-> `codewiki.yml` 与 `codewiki-tag-push.yml` 二选一；同时 include 会让同一事件被重复定义，行为不可预期。
+> `codewiki.yml` 与 `codewiki-tag-push.yml`、`knowledge-base.yml` 与 `knowledge-base-tag-push.yml` 分别是二选一；同时 include 会让同一事件被重复定义，行为不可预期。
 
 ### Release 清理模板怎么选
 
@@ -138,7 +139,7 @@ main:
 
 - `api_trigger` 可以指定 `branch` / `sha`，实际执行的是该版本上的模板配置。
 - API 触发没有 PR 上下文（`CNB_PULL_REQUEST_*` 为空），依赖 PR 的功能（PR 评论、增量扫描基线）可能不可用；`sca` 的 API 事件固定走全量扫描。
-- `codewiki-tag-push.yml` 复用 `api_trigger_codewiki`，替换 `codewiki.yml` 后调用方无需改动。
+- `codewiki-tag-push.yml` 复用 `api_trigger_codewiki`，`knowledge-base-tag-push.yml` 复用 `api_trigger_knowledge_base`，替换原模板后调用方无需改动。
 - 清理类模板的 API 事件与定时任务复用同一份配置，`dry_run` / `keep` / `days` 不因触发方式改变。
 
 ## 通知正文渲染脚本

@@ -11,6 +11,8 @@
   stages:
     - name: 清理超过 180 天的旧版本
       image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         mode: by_days
         days: 180

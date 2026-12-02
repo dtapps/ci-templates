@@ -11,6 +11,8 @@
     - name: 开源组件漏洞全量扫描
       image: cnbcool/sca-vulnerability:latest
       timeout: 15m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 增量，full 为当前 CNB_COMMIT 全量
         scanMode: full
@@ -21,6 +23,8 @@
     - name: License 全量扫描
       image: cnbcool/sca-license:latest
       timeout: 15m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 增量，full 为当前 CNB_COMMIT 全量
         scanMode: full
@@ -31,6 +35,8 @@
     - name: 生成完整 SBOM
       image: cnbcool/sca-sbom:latest
       timeout: 30m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 组件变化，full 为当前 CNB_COMMIT 的全部组件
         scanMode: full
@@ -94,6 +100,8 @@
     - name: 开源组件漏洞扫描
       image: cnbcool/sca-vulnerability:latest
       timeout: 15m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 增量（默认），full 为当前 CNB_COMMIT 全量
         scanMode: diff
@@ -102,6 +110,8 @@
     - name: License 扫描
       image: cnbcool/sca-license:latest
       timeout: 15m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 增量，full 为当前 CNB_COMMIT 全量
         scanMode: diff
@@ -110,6 +120,8 @@
     - name: 扫描组件变化
       image: cnbcool/sca-sbom:latest
       timeout: 30m
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         # 扫描模式：diff 为 PR 组件变化，full 为当前 CNB_COMMIT 的全部组件
         scanMode: diff

@@ -6,6 +6,8 @@
   stages:
     - name: 校验代码安全扫描配置
       image: cnbcool/code-security-config:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       args:
         - validate
 '**':

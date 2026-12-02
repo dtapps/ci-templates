@@ -11,6 +11,8 @@
   stages:
     - name: 预演清理（只列计划，不删除）
       image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
       settings:
         mode: by_count
         keep: 5
