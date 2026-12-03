@@ -214,7 +214,7 @@ jobs:
       - name: 生成 Release 正文
         id: changelog
         if: needs.version-gate.outputs.exists != 'true'
-        uses: dtapps/release-changelog-action@v1.0.3
+        uses: dtapps/release-changelog-action@v1.0.8
         with:
           mode: changelog
           version: ${{ needs.version-gate.outputs.tag }}
