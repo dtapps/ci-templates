@@ -126,6 +126,7 @@ jobs:
         with:
           mode: parse
           version: ${{ steps.version.outputs.TAG }}
+          default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly；版本号非空时原样解析，不受该开关影响
           fetch_tags: false
 
       - name: 校验解析结果与 Tag 一致
