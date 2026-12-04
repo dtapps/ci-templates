@@ -14,11 +14,11 @@
       # 是否允许当前流水线失败
       allowFailure: true
       settings:
-        mode: by_count
-        keep: 5
-        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
-        delete_git_tag: true
-        dry_run: false
+        mode: by_count # 清理模式：by_count / by_days / regex
+        keep: 5 # by_count 模式下保留最近多少个未受保护的 Release；开启 Tag 清理时，Git Tag 也按该数量独立保留，必须是非负整数
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$' # 保护名单正则，匹配的版本不会被删除
+        delete_git_tag: true # 是否按相同规则独立清理 Git Tag（不可恢复）
+        dry_run: false # 预演模式，只列出不执行删除
 '**':
   # 自定义事件
   web_trigger_release_cleanup_by_count_5:
@@ -28,9 +28,9 @@
     - *release_cleanup_by_count_5
 # 定时任务事件
 main:
-  'crontab: 0 2 * * *':
+  'crontab: 5 2 * * *':
     - *release_cleanup_by_count_5
 # 定时任务事件
 master:
-  'crontab: 0 2 * * *':
+  'crontab: 5 2 * * *':
     - *release_cleanup_by_count_5

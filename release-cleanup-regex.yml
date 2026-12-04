@@ -15,11 +15,11 @@
       # 是否允许当前流水线失败
       allowFailure: true
       settings:
-        mode: regex
-        regex: '^(test|tmp|ci|dev)[-_]'
-        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$'
-        delete_git_tag: true
-        dry_run: false
+        mode: regex # 清理模式：by_count / by_days / regex
+        regex: '^(test|tmp|ci|dev)[-_]' # regex 模式下匹配要删除的版本名正则，模式为 regex 时必填
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$' # 保护名单正则，匹配的版本不会被删除
+        delete_git_tag: true # 是否按相同规则独立清理 Git Tag（不可恢复）
+        dry_run: false # 预演模式，只列出不执行删除
 '**':
   # 自定义事件
   web_trigger_release_cleanup_regex:
@@ -29,9 +29,9 @@
     - *release_cleanup_regex
 # 定时任务事件
 main:
-  'crontab: 0 2 * * *':
+  'crontab: 50 2 * * *':
     - *release_cleanup_regex
 # 定时任务事件
 master:
-  'crontab: 0 2 * * *':
+  'crontab: 50 2 * * *':
     - *release_cleanup_regex

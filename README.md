@@ -59,7 +59,7 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 - 数量档之间只有 `keep` 不同，天数档之间只有 `days` 不同；没有想要的数字时，复制最接近的模板改一个数字即可。
 - 所有模板的 `protect` 都会保住正式版、`latest` / `stable` 与 `rc` / `beta` / `alpha`，`by_count` 下受保护版本不占保留名额。
 - `delete_git_tag: true` 删除 Tag 不可恢复；`by_days` 模板默认只删 Release，需要连 Tag 一起清时再改。
-- 所有模板的定时任务统一为每天 `02:00`（`crontab: 0 2 * * *`），与 `release-cleanup.yml` 保持一致。
+- 所有模板的定时任务以 `release-cleanup.yml` 的 `02:00`（`crontab: 0 2 * * *`）为基准，其余模板按 5 分钟依次错峰：`release-cleanup-by-count-5` 为 `02:05`、`by-count-10` 为 `02:10`、`by-count-20` 为 `02:15`、`by-count-30` 为 `02:20`、`by-count-50` 为 `02:25`、`by-days-30` 为 `02:30`、`by-days-180` 为 `02:35`、`by-days` 为 `02:40`、`dry-run` 为 `02:45`、`regex` 为 `02:50`。
 
 ```yaml
 include:
