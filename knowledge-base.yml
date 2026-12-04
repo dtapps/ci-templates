@@ -20,15 +20,6 @@
       allowFailure: true
       settings: *knowledge_base_options
 
-.knowledge_base_issue: &knowledge_base_issue
-  name: 知识库构建
-  stages:
-    - name: 知识库构建
-      type: knowledge:update
-      # 是否允许当前流水线失败
-      allowFailure: true
-      options: *knowledge_base_options
-
 '**':
   # 分支推送时触发
   push:
@@ -36,19 +27,3 @@
   # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
   api_trigger_knowledge_base:
     - *knowledge_base
-$:
-  # Issue 创建时
-  issue.open:
-    - *knowledge_base_issue
-  # Issue 关闭时
-  issue.close:
-    - *knowledge_base_issue
-  # Issue 重新打开时
-  issue.reopen:
-    - *knowledge_base_issue
-  # 名称、描述、处理人、标签、优先级变更时
-  issue.update:
-    - *knowledge_base_issue
-  # Issue 评论时
-  issue.comment:
-    - *knowledge_base_issue
