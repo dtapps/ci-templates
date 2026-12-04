@@ -30,10 +30,15 @@ CNB（云原生构建）流水线模板与配套脚本仓库。业务仓库通�
 | `release-cleanup-regex.yml`         | `crontab`、`web_trigger_release_cleanup_regex`       | `regex` 清理 `test-` / `tmp-` / `ci-` / `dev-` 开头的版本，正式版不受影响                          |
 | `release-cleanup-dry-run.yml`       | `crontab`、`web_trigger_release_cleanup_dry_run`     | 预演模板：`dry_run: true`，只列出待删除清单，不执行删除                                            |
 | `announcement-cleanup.yml`          | `crontab`、`web_trigger_announcement_cleanup`        | 关闭超过 7 天未更新、带「发版公告」标签的 Issue                                                    |
+| `announcement-cleanup-15.yml`       | `crontab`、`web_trigger_announcement_cleanup_15`     | 同 `announcement-cleanup.yml`，过期阈值改为 15 天                                                  |
+| `announcement-cleanup-30.yml`       | `crontab`、`web_trigger_announcement_cleanup_30`     | 同 `announcement-cleanup.yml`，过期阈值改为 30 天                                                  |
+| `announcement-cleanup-180.yml`      | `crontab`、`web_trigger_announcement_cleanup_180`    | 同 `announcement-cleanup.yml`，过期阈值改为 180 天                                                 |
 
 > 除表中事件外，每个模板还注册了 `api_trigger*` 事件，可通过 OPENAPI 或 `cnb:trigger` 手动执行，见 [API 触发](#api-触发)。
 >
 > `codewiki.yml` 与 `codewiki-tag-push.yml`、`knowledge-base.yml` 与 `knowledge-base-tag-push-issue.yml` 分别是二选一；同时 include 会让同一事件被重复定义，行为不可预期。
+>
+> 四个 `announcement-cleanup*.yml` 也按仓库需要只 `include` 一个：事件名互不冲突，但多个一起跑会用不同阈值重复关闭同一批公告。定时任务以 `announcement-cleanup.yml` 的 `01:00` 为基准按 5 分钟错峰：`-15` 为 `01:05`、`-30` 为 `01:10`、`-180` 为 `01:15`。
 
 ### Release 清理模板怎么选
 
@@ -100,6 +105,9 @@ include:
 | `codewiki.yml`                    | `api_trigger_codewiki`                    |
 | `knowledge-base.yml`              | `api_trigger_knowledge_base`              |
 | `announcement-cleanup.yml`        | `api_trigger_announcement_cleanup`        |
+| `announcement-cleanup-15.yml`     | `api_trigger_announcement_cleanup_15`     |
+| `announcement-cleanup-30.yml`     | `api_trigger_announcement_cleanup_30`     |
+| `announcement-cleanup-180.yml`    | `api_trigger_announcement_cleanup_180`    |
 | `release-cleanup.yml`             | `api_trigger_release_cleanup`             |
 | `release-cleanup-by-count-5.yml`  | `api_trigger_release_cleanup_by_count_5`  |
 | `release-cleanup-by-count-10.yml` | `api_trigger_release_cleanup_by_count_10` |

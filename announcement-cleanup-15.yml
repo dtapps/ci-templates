@@ -1,0 +1,91 @@
+# 公告清理（15 天）
+# 与 announcement-cleanup.yml 只有 ANNOUNCEMENT_EXPIRE_DAYS 不同：关闭超过 15 天未更新、带「发版公告」标签的 Issue。
+# https://docs.cnb.cool/zh/plugin/public/cnbcool/cnb-cli.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.announcement_cleanup_15: &announcement_cleanup_15
+  name: 公告清理（15 天）
+  runner:
+    tags: cnb:arch:amd64
+  env:
+    # 公告多少天后过期（天）
+    ANNOUNCEMENT_EXPIRE_DAYS: '15'
+  stages:
+    - name: 找出过期的发版公告
+      image: cnbcool/cnb-cli:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
+      script: |
+        set -eu
+
+        REPO="${CNB_REPO_SLUG}"
+        LABEL="发版公告"
+        DAYS="${ANNOUNCEMENT_EXPIRE_DAYS:-7}"
+        REFS="close-issue-refs.txt"
+
+        # cutoff：DAYS 天前的日期（YYYY-MM-DD）。
+        # 不同镜像的 date 行为不一样：先试 GNU，再试 BSD，最后用 awk 兜底。
+        cutoff="$(date -u -d "${DAYS} days ago" '+%Y-%m-%d' 2>/dev/null \
+          || date -u -v-"${DAYS}"d '+%Y-%m-%d' 2>/dev/null \
+          || awk -v d="${DAYS}" 'BEGIN { print strftime("%Y-%m-%d", systime() - d * 86400) }')"
+        echo "过期阈值：更新时间早于 ${cutoff} 的发版公告会被关闭"
+
+        # 官方 CLI 只做筛选：开放 + 带「发版公告」标签 + 更新时间早于 cutoff。
+        cnb issues list-issues \
+          --repo "${REPO}" \
+          --state open \
+          --labels "${LABEL}" \
+          --labels-operator contains_all \
+          --updated-time-end "${cutoff}" \
+          --page 1 \
+          --page-size 100 \
+          > announcement-cleanup-list.txt 2>&1 || true
+
+        # CLI 的退出码就是结果：0 成功，3 = HTTP / 网络错误（输出里有 status: 400 等详情）。
+        if ! grep -q 'status: 2' announcement-cleanup-list.txt 2>/dev/null; then
+          echo "⚠️ 查询发版公告列表失败，跳过清理："
+          cat announcement-cleanup-list.txt 2>/dev/null || true
+          # 写一句不含「 #编号」的文本：解析不到 IssueId，后面的官方步骤等于空操作。
+          printf '查询失败，本轮不清理\n' > "${REFS}"
+          exit 0
+        fi
+
+        # number 是字符串（可能带引号），.? 吃掉引号再取数字。
+        numbers="$(grep -oE 'number: .?[0-9]+' announcement-cleanup-list.txt 2>/dev/null | grep -oE '[0-9]+' | sort -un || true)"
+
+        if [ -z "${numbers}" ]; then
+          echo "没有超过 ${DAYS} 天的发版公告，无需清理"
+          printf '今日无过期公告\n' > "${REFS}"
+          exit 0
+        fi
+
+        echo "待关闭的发版公告：${numbers}"
+        # 官方步骤的解析规则：# 前面必须有空格，所以每行写成 " #151"。
+        : > "${REFS}"
+        for n in ${numbers}; do
+          printf ' #%s\n' "${n}" >> "${REFS}"
+        done
+        echo "已写入 ${REFS}："
+        cat "${REFS}"
+    # 官方内置步骤：一次调用批量关闭（fromFile 里的 #编号 都会被处理）。
+    - name: 关闭过期的发版公告
+      type: git:issue-update
+      # 是否允许当前流水线失败
+      allowFailure: true
+      options:
+        fromFile: close-issue-refs.txt
+        state: close
+'**':
+  # 自定义事件
+  web_trigger_announcement_cleanup_15:
+    - *announcement_cleanup_15
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_announcement_cleanup_15:
+    - *announcement_cleanup_15
+# 定时任务事件
+main:
+  'crontab: 5 1 * * *':
+    - *announcement_cleanup_15
+# 定时任务事件
+master:
+  'crontab: 5 1 * * *':
+    - *announcement_cleanup_15
