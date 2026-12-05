@@ -267,17 +267,39 @@
         [ "$VERSION_EXISTS" != "true" ]
       script: bash scripts/ci/nightly-tag.sh
 
-    - name: 创建 Release
+    # 官方插件 git:release（https://docs.cnb.cool/zh/build/internal-steps/git/release.md）。
+    #   * overlying: false —— 非叠加模式：Release 已存在时先删除再重建。官方默认就是 false，
+    #     这里显式写出，防止以后被误改成 true（变成「只编辑不重建」）。
+    #   * preRelease / latest 按版本号有没有后缀分流：
+    #       无后缀（1.2.3 正式版）              -> preRelease: false + latest: true
+    #       有后缀（-rc/-beta/-alpha/-nightly）-> preRelease: true  + latest: false
+    #     这两个是布尔参数（yaml-schema 校验），不能用 $PRERELEASE 字符串注入，所以拆成
+    #     两个互斥 stage，由 if 里的 $PRERELEASE（即「版本号是否带后缀」）分流。
+    # descriptionFromFile 按「相对工作区的路径」解析；插件导出的绝对路径（/workspace/...）
+    # 再传进去会拼成 workspace/workspace/... 报 404，所以这里用与 out_file 一致的相对路径。
+    - name: 创建 Release（正式版：无后缀）
       type: git:release
       if: |
-        [ "$VERSION_EXISTS" != "true" ]
+        [ "$VERSION_EXISTS" != "true" ] && [ "$PRERELEASE" != "true" ]
       options:
         tag: $TAG
         title: CITemplates $TAG
-        # git:release 会把 relative path 拼到 /workspace；插件输出是绝对路径，不能直接复用。
         descriptionFromFile: LATEST_CHANGELOG.md
-        preRelease: $PRERELEASE
-        latest: $LATEST
+        overlying: false
+        preRelease: false
+        latest: true
+
+    - name: 创建 Release（预发布：带后缀）
+      type: git:release
+      if: |
+        [ "$VERSION_EXISTS" != "true" ] && [ "$PRERELEASE" = "true" ]
+      options:
+        tag: $TAG
+        title: CITemplates $TAG
+        descriptionFromFile: LATEST_CHANGELOG.md
+        overlying: false
+        preRelease: true
+        latest: false
 
     # Release 已成功后再发布 npm；前面任一步失败都不会动制品库。
     - name: 发布到制品库
