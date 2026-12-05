@@ -13,7 +13,17 @@
 # 版本门禁：独立 job version-gate 只解析 npm 版本并检查公共源是否已存在；
 # 不校验 Git Tag 或 Release。publish-npm job needs: version-gate，查重后决定是否发布。
 # 解析用 dtapps/release-version-action（mode: parse）；workflow_call 时传进来的就是
-# publish.yml 里 resolve-version.sh 算好的版本，会被原样解析回来，两边不会分叉。
+# publish.yml 里门禁算好的版本，会被原样解析回来，两边不会分叉。
+#
+# release-version parse 的 7 个输出全部接入，不留闲置字段（映射与 publish.yml 一致）：
+#   tag          -> 构建元数据里的发布标签，与 publish.yml 的 Release tag 对应
+#   version      -> package.json 的 version、registry 版本查重、npm 制品版本（必须是 semver）
+#   prerelease   -> 与 version_type 交叉校验，决定 latest 是否占用（预发布永远不占 latest）
+#   version_type -> 正式版 / 预发布，写进构建元数据并参与 latest 分流
+#   channel      -> npm dist-tag 映射（stable->latest，rc/beta/alpha/nightly->同名渠道）
+#   version_base -> 三段数字打包基版本：版本系列校验 + 构建元数据里的基线字段
+#   version_pkg  -> `-` 换成 `~` 的打包版本：辅助制品命名 + 构建元数据；绝不能写进
+#                  package.json（`~` 不是合法 semver），npm 制品版本仍用 version
 #
 # 发布内容与另外两个源一致：package.json 的 files 字段决定（scripts/ + dist/），
 # 其中 dist/ 是 scripts/ 的压缩副本，发布前现生成。
@@ -88,7 +98,14 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.parse.outputs.version }}
-      dist_tag: ${{ steps.dist_tag.outputs.dist_tag }}
+      tag: ${{ steps.parse.outputs.tag }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+      version_type: ${{ steps.parse.outputs.version_type }}
+      channel: ${{ steps.parse.outputs.channel }}
+      version_base: ${{ steps.parse.outputs.version_base }}
+      version_pkg: ${{ steps.parse.outputs.version_pkg }}
+      dist_tag: ${{ steps.meta.outputs.dist_tag }}
+      latest: ${{ steps.meta.outputs.latest }}
       exists: ${{ steps.version_exists.outputs.exists }}
     steps:
       - name: 检出代码
@@ -106,18 +123,87 @@ jobs:
           fetch_tags: true
           nightly_fallback: zero
 
-      - name: 计算 npm dist-tag
-        id: dist_tag
+      # 7 个输出必须齐全且互相自洽；任一缺失/漂移都直接失败，不带空值发布。
+      - name: 校验插件输出与版本一致性
         shell: bash
         env:
+          TAG: ${{ steps.parse.outputs.tag }}
+          VERSION: ${{ steps.parse.outputs.version }}
+          PRERELEASE: ${{ steps.parse.outputs.prerelease }}
+          VERSION_TYPE: ${{ steps.parse.outputs.version_type }}
+          CHANNEL: ${{ steps.parse.outputs.channel }}
+          VERSION_BASE: ${{ steps.parse.outputs.version_base }}
+          VERSION_PKG: ${{ steps.parse.outputs.version_pkg }}
+        run: |
+          set -euo pipefail
+          for key in TAG VERSION PRERELEASE VERSION_TYPE CHANNEL VERSION_BASE VERSION_PKG; do
+            eval "value=\${$key:-}"
+            if [ -z "$value" ]; then
+              echo "::error::release-version 输出缺失：${key}"
+              exit 1
+            fi
+          done
+          # tag 与 version 只差 v/V 前缀（大小写不敏感）。
+          lower_tag="$(printf '%s' "$TAG" | tr '[:upper:]' '[:lower:]')"
+          lower_version="$(printf '%s' "$VERSION" | tr '[:upper:]' '[:lower:]')"
+          if [ "$lower_tag" != "v${lower_version}" ]; then
+            echo "::error::版本解析结果与 Tag 不一致：tag=${TAG}，version=${VERSION}"
+            exit 1
+          fi
+          # version_base 必须是严格三段数字，且是 version 的核心前缀。
+          if ! printf '%s' "$VERSION_BASE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::version_base 不是三段数字：${VERSION_BASE}"
+            exit 1
+          fi
+          case "$VERSION" in
+            "$VERSION_BASE"|"$VERSION_BASE"-*) ;;
+            *) echo "::error::version 不以 version_base 开头：${VERSION} / ${VERSION_BASE}" >&2; exit 1 ;;
+          esac
+          # version_pkg 必须恰好等于 version 把 '-' 换成 '~' 的结果。
+          expected_pkg="$(printf '%s' "$lower_version" | tr '-' '~')"
+          actual_pkg="$(printf '%s' "$VERSION_PKG" | tr '[:upper:]' '[:lower:]')"
+          if [ "$actual_pkg" != "$expected_pkg" ]; then
+            echo "::error::version_pkg 与 version 不匹配：version_pkg=${VERSION_PKG}，期望=${expected_pkg}"
+            exit 1
+          fi
+          echo "插件输出校验通过：tag=${TAG} version=${VERSION} base=${VERSION_BASE} pkg=${VERSION_PKG} channel=${CHANNEL} prerelease=${PRERELEASE} type=${VERSION_TYPE}"
+
+      # prerelease / version_type 交叉校验后派生 latest 与 dist-tag；channel 决定渠道。
+      - name: 计算发布参数（渠道 / 预发布 / latest）
+        id: meta
+        shell: bash
+        env:
+          PRERELEASE: ${{ steps.parse.outputs.prerelease }}
+          VERSION_TYPE: ${{ steps.parse.outputs.version_type }}
           CHANNEL: ${{ steps.parse.outputs.channel }}
         run: |
           set -euo pipefail
-          case "$CHANNEL" in
-            stable) echo "dist_tag=latest" >> "$GITHUB_OUTPUT" ;;
-            rc|beta|alpha|nightly) echo "dist_tag=$CHANNEL" >> "$GITHUB_OUTPUT" ;;
-            *) echo "dist_tag=next" >> "$GITHUB_OUTPUT" ;;
+          case "$VERSION_TYPE" in
+            正式版)
+              [ "$PRERELEASE" = "false" ] || { echo "::error::version_type=正式版 但 prerelease=${PRERELEASE}"; exit 1; }
+              latest=true
+              ;;
+            预发布)
+              [ "$PRERELEASE" = "true" ] || { echo "::error::version_type=预发布 但 prerelease=${PRERELEASE}"; exit 1; }
+              latest=false
+              ;;
+            *)
+              echo "::error::未知的 version_type=${VERSION_TYPE}"
+              exit 1
+              ;;
           esac
+          case "$CHANNEL" in
+            stable) dist_tag=latest ;;
+            rc|beta|alpha|nightly) dist_tag="$CHANNEL" ;;
+            *) dist_tag=next ;;
+          esac
+          # 预发布永远不占用 latest；channel 异常时退到 next。
+          if [ "$latest" = "false" ] && [ "$dist_tag" = "latest" ]; then
+            dist_tag=next
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
+          echo "发布参数：dist-tag=${dist_tag} latest=${latest}（${VERSION_TYPE} / ${CHANNEL}）"
 
       # 判断依据：npm 公共源的版本号（npm view 的 versions），不用 tag —— tag 会被
       # 删/重建，同一提交上还可能有多个 tag。已存在则跳过发布，工作流保持成功。
@@ -195,6 +281,45 @@ jobs:
         shell: bash
         run: bash scripts/minify.sh shell
 
+      # 构建元数据：与另两个源保持同构，把插件的 7 个输出固化进制品。
+      # version_pkg 带 `~` 不是合法 semver，只用于辅助制品命名；package.json 仍用 version。
+      - name: 写入构建版本元数据
+        if: needs.version-gate.outputs.exists != 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.version-gate.outputs.tag }}
+          VERSION: ${{ needs.version-gate.outputs.version }}
+          PRERELEASE: ${{ needs.version-gate.outputs.prerelease }}
+          VERSION_TYPE: ${{ needs.version-gate.outputs.version_type }}
+          CHANNEL: ${{ needs.version-gate.outputs.channel }}
+          VERSION_BASE: ${{ needs.version-gate.outputs.version_base }}
+          VERSION_PKG: ${{ needs.version-gate.outputs.version_pkg }}
+          DIST_TAG: ${{ needs.version-gate.outputs.dist_tag }}
+          LATEST: ${{ needs.version-gate.outputs.latest }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const env = process.env;
+            const meta = {
+              tag: env.TAG,
+              version: env.VERSION,
+              prerelease: env.PRERELEASE === "true",
+              version_type: env.VERSION_TYPE,
+              channel: env.CHANNEL,
+              version_base: env.VERSION_BASE,
+              version_pkg: env.VERSION_PKG,
+              dist_tag: env.DIST_TAG,
+              latest: env.LATEST === "true",
+              artifact: "ci-templates-" + env.VERSION_PKG
+            };
+            fs.mkdirSync("dist", { recursive: true });
+            fs.writeFileSync("dist/version.json", JSON.stringify(meta, null, 2) + "\n");
+          '
+          cp dist/version.json "dist/version-${VERSION_PKG}.json"
+          echo "制品标识：ci-templates-${VERSION_PKG}（基版本 ${VERSION_BASE}，渠道 ${CHANNEL}，${VERSION_TYPE}，prerelease=${PRERELEASE}）"
+          cat dist/version.json
+
       # npm 公共源不限 scope，用 package.json 原包名 @dtapp/ci-templates。
       # repository.url 必须指向本 GitHub 仓库，否则 npm 的 trusted publishing 校验不通过。
       # 包内 README 直接用仓库根目录的 README.md（npm 会强制收录），不再另置 docs/README.npm.md。
@@ -216,9 +341,17 @@ jobs:
         if: needs.version-gate.outputs.exists != 'true'
         shell: bash
         env:
+          TAG: ${{ needs.version-gate.outputs.tag }}
+          VERSION: ${{ needs.version-gate.outputs.version }}
+          PRERELEASE: ${{ needs.version-gate.outputs.prerelease }}
+          VERSION_TYPE: ${{ needs.version-gate.outputs.version_type }}
+          CHANNEL: ${{ needs.version-gate.outputs.channel }}
+          VERSION_BASE: ${{ needs.version-gate.outputs.version_base }}
+          VERSION_PKG: ${{ needs.version-gate.outputs.version_pkg }}
           DIST_TAG: ${{ needs.version-gate.outputs.dist_tag }}
         run: |
           set -euo pipefail
+          echo "发布 ${NPMJS_NAME}@${VERSION}（tag=${TAG}，${VERSION_TYPE}，prerelease=${PRERELEASE}，渠道=${CHANNEL}，基版本=${VERSION_BASE}，打包版本=${VERSION_PKG}，dist-tag=${DIST_TAG}）"
           # 两条认证路径：OIDC（trusted publishing，优先）或 NPM_TOKEN（过渡期 fallback）。
           if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
             if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
