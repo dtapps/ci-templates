@@ -12,12 +12,15 @@
 #
 # 版本门禁：独立 job version-gate 只解析 npm 版本并检查公共源是否已存在；
 # 不校验 Git Tag 或 Release。publish-npm job needs: version-gate，查重后决定是否发布。
+# 解析用 dtapps/release-version-action（mode: parse）；workflow_call 时传进来的就是
+# publish.yml 里 resolve-version.sh 算好的版本，会被原样解析回来，两边不会分叉。
 #
 # 发布内容与另外两个源一致：package.json 的 files 字段决定（scripts/ + dist/），
 # 其中 dist/ 是 scripts/ 的压缩副本，发布前现生成。
 #
 # 也可以手动 workflow_dispatch 补发，此时必须自己填 version。
-# version 规则见 scripts/ci/resolve-version.sh。
+# 手动填 nightly 时基准版本由 release-version-action 推导（nightly_fallback: zero），
+# 与 publish.yml 里 resolve-version.sh 的 CNB 制品库基准不同，正式发版请走 publish.yml。
 #
 # 认证（两条路径，npm 优先用 OIDC）：
 #   1. trusted publishing：本文件与调用方（publish.yml）都声明 id-token: write，
@@ -66,8 +69,7 @@ permissions:
   # npm 只能退回 NPM_TOKEN。只影响本工作流，不改仓库默认权限。
   id-token: write
 
-# 发布目标统一在这里维护。注意不要叫 NPM_REGISTRY：
-# scripts/ci/resolve-version.sh 会用同名变量查基准版本，那必须继续指向 CNB 制品库。
+# 发布目标统一在这里维护。
 env:
   NPMJS_NAME: '@dtapp/ci-templates'
   NPMJS_REGISTRY: https://registry.npmjs.org/
@@ -78,45 +80,53 @@ concurrency:
 
 jobs:
   # 独立 npm 版本门禁：解析版本、检查公共源是否已存在；不校验 Git Tag。
+  # 手动 workflow_dispatch 补发的场景正是「tag 已存在、只是 npmjs 没发成功」，
+  # 在这里校验 Tag 会让补发必然失败。
   version-gate:
     runs-on: ubuntu-26.04
-    container:
-      image: ghcr.io/dtapps/golang:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.VERSION }}
-      dist_tag: ${{ steps.version.outputs.DIST_TAG }}
+      version: ${{ steps.parse.outputs.version }}
+      dist_tag: ${{ steps.dist_tag.outputs.dist_tag }}
       exists: ${{ steps.version_exists.outputs.exists }}
-    env:
-      VERSION: ${{ inputs.version }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ github.sha }}
 
-      - name: 解析版本
-        id: version
+      - name: 解析版本号
+        id: parse
+        uses: dtapps/release-version-action@v1.0.10
+        with:
+          mode: parse
+          version: ${{ inputs.version }}
+          default_nightly: true
+          fetch_tags: true
+          nightly_fallback: zero
+
+      - name: 计算 npm dist-tag
+        id: dist_tag
         shell: bash
+        env:
+          CHANNEL: ${{ steps.parse.outputs.channel }}
         run: |
           set -euo pipefail
-          bash scripts/ci/resolve-version.sh
-          while IFS='=' read -r key value; do
-            echo "${key}=${value}" >> "$GITHUB_OUTPUT"
-          done < .version.env
+          case "$CHANNEL" in
+            stable) echo "dist_tag=latest" >> "$GITHUB_OUTPUT" ;;
+            rc|beta|alpha|nightly) echo "dist_tag=$CHANNEL" >> "$GITHUB_OUTPUT" ;;
+            *) echo "dist_tag=next" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       # 判断依据：npm 公共源的版本号（npm view 的 versions），不用 tag —— tag 会被
-      # 删/重建，同一提交上还可能有多个 tag。已存在则跳过发布。
+      # 删/重建，同一提交上还可能有多个 tag。已存在则跳过发布，工作流保持成功。
       # 查询失败（网络/权限）按“不存在”继续，发布步骤自带版本冲突容错兜底。
       - name: 检查 npm 版本是否已存在
         id: version_exists
         shell: bash
         env:
-          CHECK_VERSION: ${{ steps.version.outputs.VERSION }}
+          CHECK_VERSION: ${{ steps.parse.outputs.version }}
         run: |
           set -euo pipefail
           set +e
@@ -126,24 +136,14 @@ jobs:
           exists=false
           if [ "$rc" -eq 0 ] && [ -n "$found" ]; then
             exists=true
+            echo "::notice::npm 公共源已有 ${NPMJS_NAME}@${CHECK_VERSION}，发布 job 将跳过全部后续步骤"
           elif [ "$rc" -ne 0 ]; then
             echo "::warning::查询 npm 版本失败（npm view 返回 $rc），按“不存在”继续；发布步骤会做版本冲突容错"
+          else
+            echo "::notice::npm 公共源尚无 ${NPMJS_NAME}@${CHECK_VERSION}，允许发布"
           fi
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
           echo "包 ${NPMJS_NAME}@${CHECK_VERSION} 是否已存在：${exists}"
-
-      - name: 版本门禁摘要
-        shell: bash
-        env:
-          EXISTS: ${{ steps.version_exists.outputs.exists }}
-          VERSION: ${{ steps.version.outputs.VERSION }}
-        run: |
-          set -euo pipefail
-          if [ "$EXISTS" = "true" ]; then
-            echo "::notice::npm 公共源已有该版本，发布 job 将跳过全部后续步骤"
-          else
-            echo "::notice::npm 公共源不存在该版本，允许发布：${VERSION}"
-          fi
 
   publish-npm:
     needs: version-gate
