@@ -341,14 +341,6 @@
         fi
 
 main:
-  # 定时（每天 00:00，北京时间）与手动（web_trigger 按钮）共用同一份流水线定义。
-  # 每个事件都有两条并发流水线：版本门禁通过后，发布流水线才继续执行。
-  # 注意：门禁流水线读取版本输入的优先级是 $VERSION > $version > nightly；
-  # 不要在 job env 里写死 VERSION，否则会覆盖 web_trigger 表单注入的小写 $version。
-  'crontab: 0 0 * * *':
-    - *version_gate
-    - *trigger_release
-
   # 手动执行：version 由 .cnb/web_trigger.yml 的 inputs 表单注入。
   web_trigger_publish:
     - *version_gate

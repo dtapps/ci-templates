@@ -6,5 +6,4 @@ include:
   - 'code-security-config.yml'
   - 'codewiki.yml'
   - 'knowledge-base.yml'
-  - 'release-cleanup.yml'
   - 'sca.yml'
