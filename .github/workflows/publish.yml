@@ -122,7 +122,7 @@ jobs:
       # 这里有意不传 commit 参数（已废弃）：Tag 由 resolve-version.sh 计算，Action 只校验它。
       - name: 解析版本号（release-version-action）
         id: resolve_version
-        uses: dtapps/release-version-action@v1.0.9
+        uses: dtapps/release-version-action@v1.0.10
         with:
           mode: parse
           version: ${{ steps.version.outputs.TAG }}
@@ -150,7 +150,7 @@ jobs:
       - name: 校验版本号与 Tag（release-version-action）
         id: validate
         if: steps.version_exists.outputs.exists != 'true'
-        uses: dtapps/release-version-action@v1.0.9
+        uses: dtapps/release-version-action@v1.0.10
         with:
           mode: validate
           version: ${{ steps.resolve_version.outputs.tag }}
