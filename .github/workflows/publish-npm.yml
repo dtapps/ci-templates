@@ -13,7 +13,17 @@
 # 版本门禁：独立 job version-gate 只解析 npm 版本并检查公共源是否已存在；
 # 不校验 Git Tag 或 Release。publish-npm job needs: version-gate，查重后决定是否发布。
 # 解析用 dtapps/release-version-action（mode: parse）；workflow_call 时传进来的就是
-# publish.yml 里 resolve-version.sh 算好的版本，会被原样解析回来，两边不会分叉。
+# publish.yml 里门禁算好的版本，会被原样解析回来，两边不会分叉。
+#
+# release-version parse 的输出直接接入后续真实步骤，不额外做自检或打印（映射与 publish.yml 一致）：
+#   tag          -> 构建元数据里的发布标签，与 publish.yml 的 Release tag 对应
+#   version      -> package.json 的 version、registry 版本查重、npm 制品版本（必须是 semver）
+#   prerelease   -> 决定 latest 是否占用（预发布永远不占 latest）
+#   version_type -> 正式版 / 预发布，写进构建元数据
+#   channel      -> npm dist-tag 映射（stable->latest，rc/beta/alpha/nightly->同名渠道）
+#   version_base -> 三段数字打包基版本，写进构建元数据
+#   version_pkg  -> `-` 换成 `~` 的打包版本：辅助制品命名 + 构建元数据；绝不能写进
+#                  package.json（`~` 不是合法 semver），npm 制品版本仍用 version
 #
 # 发布内容与另外两个源一致：package.json 的 files 字段决定（scripts/ + dist/），
 # 其中 dist/ 是 scripts/ 的压缩副本，发布前现生成。
@@ -88,7 +98,14 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.parse.outputs.version }}
-      dist_tag: ${{ steps.dist_tag.outputs.dist_tag }}
+      tag: ${{ steps.parse.outputs.tag }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+      version_type: ${{ steps.parse.outputs.version_type }}
+      channel: ${{ steps.parse.outputs.channel }}
+      version_base: ${{ steps.parse.outputs.version_base }}
+      version_pkg: ${{ steps.parse.outputs.version_pkg }}
+      dist_tag: ${{ steps.meta.outputs.dist_tag }}
+      latest: ${{ steps.meta.outputs.latest }}
       exists: ${{ steps.version_exists.outputs.exists }}
     steps:
       - name: 检出代码
@@ -106,18 +123,30 @@ jobs:
           fetch_tags: true
           nightly_fallback: zero
 
-      - name: 计算 npm dist-tag
-        id: dist_tag
+      # channel / prerelease 都直接取插件输出，这里只做渠道到 npm dist-tag 的映射。
+      - name: 计算发布参数（渠道 / 预发布 / latest）
+        id: meta
         shell: bash
         env:
+          PRERELEASE: ${{ steps.parse.outputs.prerelease }}
           CHANNEL: ${{ steps.parse.outputs.channel }}
         run: |
           set -euo pipefail
           case "$CHANNEL" in
-            stable) echo "dist_tag=latest" >> "$GITHUB_OUTPUT" ;;
-            rc|beta|alpha|nightly) echo "dist_tag=$CHANNEL" >> "$GITHUB_OUTPUT" ;;
-            *) echo "dist_tag=next" >> "$GITHUB_OUTPUT" ;;
+            stable) dist_tag=latest ;;
+            rc|beta|alpha|nightly) dist_tag="$CHANNEL" ;;
+            *) dist_tag=next ;;
           esac
+          if [ "$PRERELEASE" = "true" ]; then
+            # 预发布永远不占用 latest；channel 异常时退到 next。
+            if [ "$dist_tag" = "latest" ]; then dist_tag=next; fi
+            latest=false
+          else
+            dist_tag=latest
+            latest=true
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
       # 判断依据：npm 公共源的版本号（npm view 的 versions），不用 tag —— tag 会被
       # 删/重建，同一提交上还可能有多个 tag。已存在则跳过发布，工作流保持成功。
@@ -194,6 +223,43 @@ jobs:
         if: needs.version-gate.outputs.exists != 'true'
         shell: bash
         run: bash scripts/minify.sh shell
+
+      # 构建元数据：与另两个源保持同构，把插件的 7 个输出固化进制品。
+      # version_pkg 带 `~` 不是合法 semver，只用于辅助制品命名；package.json 仍用 version。
+      - name: 写入构建版本元数据
+        if: needs.version-gate.outputs.exists != 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.version-gate.outputs.tag }}
+          VERSION: ${{ needs.version-gate.outputs.version }}
+          PRERELEASE: ${{ needs.version-gate.outputs.prerelease }}
+          VERSION_TYPE: ${{ needs.version-gate.outputs.version_type }}
+          CHANNEL: ${{ needs.version-gate.outputs.channel }}
+          VERSION_BASE: ${{ needs.version-gate.outputs.version_base }}
+          VERSION_PKG: ${{ needs.version-gate.outputs.version_pkg }}
+          DIST_TAG: ${{ needs.version-gate.outputs.dist_tag }}
+          LATEST: ${{ needs.version-gate.outputs.latest }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const env = process.env;
+            const meta = {
+              tag: env.TAG,
+              version: env.VERSION,
+              prerelease: env.PRERELEASE === "true",
+              version_type: env.VERSION_TYPE,
+              channel: env.CHANNEL,
+              version_base: env.VERSION_BASE,
+              version_pkg: env.VERSION_PKG,
+              dist_tag: env.DIST_TAG,
+              latest: env.LATEST === "true",
+              artifact: "ci-templates-" + env.VERSION_PKG
+            };
+            fs.mkdirSync("dist", { recursive: true });
+            fs.writeFileSync("dist/version.json", JSON.stringify(meta, null, 2) + "\n");
+          '
+          cp dist/version.json "dist/version-${VERSION_PKG}.json"
 
       # npm 公共源不限 scope，用 package.json 原包名 @dtapp/ci-templates。
       # repository.url 必须指向本 GitHub 仓库，否则 npm 的 trusted publishing 校验不通过。

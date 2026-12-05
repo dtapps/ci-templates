@@ -21,6 +21,17 @@
 # 等到通知才执行构建、打包、部署。两个内置步骤的 key 必须配对，且只能放在 stages 中
 # （不能放 endStages / failStages）。
 #
+# release-version 插件 parse 的输出直接接入后续真实步骤，不额外做自检或打印：
+#   tag          -> Git Tag / Release tag / changelog / 发版公告的版本号
+#   version      -> package.json 的 version、registry 版本查重、npm 制品版本（必须是 semver）
+#   prerelease   -> Release 的 preRelease/latest 分流、npm dist-tag 是否占用 latest 的权威开关
+#   version_type -> 写进 Release 标题和构建元数据（正式版 / 预发布）
+#   channel      -> npm dist-tag 映射（stable->latest，rc/beta/alpha/nightly->同名渠道）
+#   version_base -> 三段数字基版本，写进构建元数据
+#   version_pkg  -> `-` 换成 `~` 的打包版本：辅助制品命名 + 构建元数据；绝不能写进
+#                  package.json（`~` 不是合法 semver），npm 制品版本仍用 version
+# 插件是版本分类的唯一事实来源：不再用版本号里有没有 `-` 自行猜测 prerelease。
+#
 # 入参 version 规则见 release-version 插件：
 #   1.2.3                  -> 正式版，Release 不勾选 prerelease，npm dist-tag=latest
 #   1.2.3-rc.1             -> 预发布（rc 渠道）
@@ -67,52 +78,34 @@
       exports:
         tag: TAG
         version: VERSION
+        prerelease: PRERELEASE
+        version_type: VERSION_TYPE
         channel: CHANNEL
+        version_base: VERSION_BASE
+        version_pkg: VERSION_PKG
 
-    - name: 计算发布参数
+    - name: 计算发布参数（渠道 / 预发布 / latest）
       script: |
         set -e
+        # channel / prerelease 都直接取插件输出，这里只做渠道到 npm dist-tag 的映射。
         case "$CHANNEL" in
-          stable)
-            # 插件把未识别的预发布后缀归为 stable；仍按预发布处理，dist-tag=next。
-            if [ "${VERSION#*-}" != "$VERSION" ]; then
-              DIST_TAG=next
-              PRERELEASE=true
-              LATEST=false
-            else
-              DIST_TAG=latest
-              PRERELEASE=false
-              LATEST=true
-            fi
-            ;;
-          rc|beta|alpha|nightly)
-            DIST_TAG="$CHANNEL"
-            PRERELEASE=true
-            LATEST=false
-            ;;
-          *)
-            DIST_TAG=next
-            PRERELEASE=true
-            LATEST=false
-            ;;
+          stable) DIST_TAG=latest ;;
+          rc|beta|alpha|nightly) DIST_TAG="$CHANNEL" ;;
+          *) DIST_TAG=next ;;
         esac
+        if [ "$PRERELEASE" = "true" ]; then
+          # 预发布永远不占用 latest；channel 异常时退到 next。
+          if [ "$DIST_TAG" = "latest" ]; then DIST_TAG=next; fi
+          LATEST=false
+        else
+          DIST_TAG=latest
+          LATEST=true
+        fi
         echo "##[set-output DIST_TAG=${DIST_TAG}]"
-        echo "##[set-output PRERELEASE=${PRERELEASE}]"
         echo "##[set-output LATEST=${LATEST}]"
       exports:
         DIST_TAG: DIST_TAG
-        PRERELEASE: PRERELEASE
         LATEST: LATEST
-
-    - name: 校验解析结果与 Tag 一致
-      script: |
-        set -e
-        lower="$(printf '%s' "$TAG" | tr '[:upper:]' '[:lower:]')"
-        if [ "$lower" != "v${VERSION}" ]; then
-          echo "版本解析结果与 Tag 不一致：tag=${TAG}，version=${VERSION}" >&2
-          exit 1
-        fi
-        echo "版本解析结果与 Tag 一致：${TAG}"
 
     # 判断依据：包版本号（registry 的 versions），不用 tag —— tag 会被删/重建，
     # 同一提交上还可能有多个 tag。包版本已存在时跳过 Tag 校验与后续全部步骤，
@@ -170,31 +163,23 @@
         version: $TAG
         fetch_tags: true
         allow_existing_nightly: true
-      exports:
-        validated: VERSION_VALIDATED
-        latest_stable: LATEST_STABLE
-
-    - name: 版本门禁摘要
-      script: |
-        set -e
-        if [ "$VERSION_EXISTS" = "true" ]; then
-          echo "包版本已存在，跳过 Tag 校验；发布流水线将跳过全部后续步骤"
-        else
-          echo "版本门禁通过：${TAG}（validated=${VERSION_VALIDATED:-}）"
-        fi
 
     # 通知发布流水线：key 与下面 cnb:await 必须一致，且只能放在 stages 中。
-    # data 把门禁算出的版本参数原样传给发布流水线，避免两条流水线各自解析出不同版本。
+    # data 把插件的 7 个原始输出和门禁派生参数原样传给发布流水线，
+    # 避免两条流水线各自解析出不同版本，也保证构建元数据拿得到完整字段。
     - name: 通知版本门禁通过
       type: cnb:resolve
       options:
         key: ci-templates-release-version-gate
         data:
-          VERSION: $VERSION
           TAG: $TAG
-          CHANNEL: $CHANNEL
-          DIST_TAG: $DIST_TAG
+          VERSION: $VERSION
           PRERELEASE: $PRERELEASE
+          VERSION_TYPE: $VERSION_TYPE
+          CHANNEL: $CHANNEL
+          VERSION_BASE: $VERSION_BASE
+          VERSION_PKG: $VERSION_PKG
+          DIST_TAG: $DIST_TAG
           LATEST: $LATEST
           VERSION_EXISTS: $VERSION_EXISTS
 
@@ -216,11 +201,14 @@
       options:
         key: ci-templates-release-version-gate
       exports:
-        VERSION: VERSION
         TAG: TAG
-        CHANNEL: CHANNEL
-        DIST_TAG: DIST_TAG
+        VERSION: VERSION
         PRERELEASE: PRERELEASE
+        VERSION_TYPE: VERSION_TYPE
+        CHANNEL: CHANNEL
+        VERSION_BASE: VERSION_BASE
+        VERSION_PKG: VERSION_PKG
+        DIST_TAG: DIST_TAG
         LATEST: LATEST
         VERSION_EXISTS: VERSION_EXISTS
 
@@ -254,6 +242,37 @@
         [ "$VERSION_EXISTS" != "true" ]
       script: bash scripts/minify.sh shell
 
+    # 构建元数据：把插件的 7 个输出固化进制品，供下游按 tag / 渠道 / 基版本 / 打包版本溯源。
+    # dist/ 在 package.json 的 files 白名单里（.npmignore 为空），会随 npm 包一起发布。
+    # package.json 的 version 只能用 semver 的 VERSION；带 `~` 的 VERSION_PKG 不是合法
+    # semver，只用于辅助制品命名，不能写进 package.json。
+    - name: 写入构建版本元数据
+      if: |
+        [ "$VERSION_EXISTS" != "true" ]
+      script: |
+        set -e
+        node -e '
+          const fs = require("fs");
+          const env = process.env;
+          const meta = {
+            tag: env.TAG,
+            version: env.VERSION,
+            prerelease: env.PRERELEASE === "true",
+            version_type: env.VERSION_TYPE,
+            channel: env.CHANNEL,
+            version_base: env.VERSION_BASE,
+            version_pkg: env.VERSION_PKG,
+            dist_tag: env.DIST_TAG,
+            latest: env.LATEST === "true",
+            artifact: "ci-templates-" + env.VERSION_PKG
+          };
+          fs.mkdirSync("dist", { recursive: true });
+          fs.writeFileSync("dist/version.json", JSON.stringify(meta, null, 2) + "\n");
+        '
+        # 版本号进文件名：Debian 风格的 version_pkg 作为辅助制品标识；
+        # 固定路径 version.json 留给程序稳定读取。
+        cp dist/version.json "dist/version-${VERSION_PKG}.json"
+
     - name: 写入版本号与包名到 package.json
       if: |
         [ "$VERSION_EXISTS" != "true" ]
@@ -270,11 +289,11 @@
     # 官方插件 git:release（https://docs.cnb.cool/zh/build/internal-steps/git/release.md）。
     #   * overlying: false —— 非叠加模式：Release 已存在时先删除再重建。官方默认就是 false，
     #     这里显式写出，防止以后被误改成 true（变成「只编辑不重建」）。
-    #   * preRelease / latest 按版本号有没有后缀分流：
-    #       无后缀（1.2.3 正式版）              -> preRelease: false + latest: true
-    #       有后缀（-rc/-beta/-alpha/-nightly）-> preRelease: true  + latest: false
+    #   * preRelease / latest 直接用插件的 prerelease：
+    #       prerelease=false（正式版）-> preRelease: false + latest: true
+    #       prerelease=true （预发布）-> preRelease: true  + latest: false
     #     这两个是布尔参数（yaml-schema 校验），不能用 $PRERELEASE 字符串注入，所以拆成
-    #     两个互斥 stage，由 if 里的 $PRERELEASE（即「版本号是否带后缀」）分流。
+    #     两个互斥 stage 分流；标题里的 $VERSION_TYPE 带上中文的「正式版 / 预发布」标识。
     # descriptionFromFile 按「相对工作区的路径」解析；插件导出的绝对路径（/workspace/...）
     # 再传进去会拼成 workspace/workspace/... 报 404，所以这里用与 out_file 一致的相对路径。
     - name: 创建 Release（正式版：无后缀）
@@ -283,7 +302,7 @@
         [ "$VERSION_EXISTS" != "true" ] && [ "$PRERELEASE" != "true" ]
       options:
         tag: $TAG
-        title: CITemplates $TAG
+        title: CITemplates $TAG（$VERSION_TYPE）
         descriptionFromFile: LATEST_CHANGELOG.md
         overlying: false
         preRelease: false
@@ -295,7 +314,7 @@
         [ "$VERSION_EXISTS" != "true" ] && [ "$PRERELEASE" = "true" ]
       options:
         tag: $TAG
-        title: CITemplates $TAG
+        title: CITemplates $TAG（$VERSION_TYPE）
         descriptionFromFile: LATEST_CHANGELOG.md
         overlying: false
         preRelease: true
