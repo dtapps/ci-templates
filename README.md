@@ -182,6 +182,57 @@ chmod +x scripts/ci/fetch-scripts.sh
 sh scripts/ci/fetch-scripts.sh            # 再按清单拉齐其余脚本
 ```
 
+也可以把下面三个目标加进业务仓库的 `Makefile`，之后用 `make` 完成同样的操作。它们只服务于业务仓库（模板仓库自身已有 `scripts/ci/fetch-scripts.sh`，没有这几个目标）；`install-fetch-scripts` 是首次自举，按 CI 平台自动选 GitHub / CNB 源，下载脚本本身、赋可执行位并立即按清单拉齐：
+
+```make
+#####################
+## 同步 相关
+#####################
+
+# 首次自举：下载 fetch-scripts.sh 自身，再按清单拉齐其余脚本（按 CI 平台自动选源）
+.PHONY: install-fetch-scripts
+install-fetch-scripts:
+	@platform=default; \
+	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
+		platform=github; \
+	elif [ "$${CNB:-}" = "true" ]; then \
+		platform=cnb; \
+	fi; \
+	case "$$platform" in \
+		github) url='https://raw.githubusercontent.com/dtapps/ci-templates/main/scripts/ci/fetch-scripts.sh' ;; \
+		*) url='https://cnb.cool/dtapp/ci-templates/-/git/raw/main/scripts/ci/fetch-scripts.sh' ;; \
+	esac; \
+	mkdir -p scripts/ci; \
+	echo "[Scripts] 安装 fetch-scripts.sh (platform=$$platform, url=$$url)"; \
+	curl -fsSL "$$url" -o scripts/ci/fetch-scripts.sh; \
+	chmod +x scripts/ci/fetch-scripts.sh; \
+	sh scripts/ci/fetch-scripts.sh
+
+# 同步 CI 模板脚本（缺失下载，sha256 不同则更新）
+.PHONY: fetch-scripts
+fetch-scripts:
+	@echo "[Scripts] 同步 CI 模板脚本..."
+	sh scripts/ci/fetch-scripts.sh
+
+# 只更新 fetch-scripts.sh 自身（按 CI 平台自动选源）
+.PHONY: update-fetch-scripts
+update-fetch-scripts:
+	@platform=default; \
+	if [ "$${GITHUB_ACTIONS:-}" = "true" ]; then \
+		platform=github; \
+	elif [ "$${CNB:-}" = "true" ]; then \
+		platform=cnb; \
+	fi; \
+	case "$$platform" in \
+		github) url='https://raw.githubusercontent.com/dtapps/ci-templates/main/scripts/ci/fetch-scripts.sh' ;; \
+		*) url='https://cnb.cool/dtapp/ci-templates/-/git/raw/main/scripts/ci/fetch-scripts.sh' ;; \
+	esac; \
+	echo "[Scripts] 更新 fetch-scripts.sh 自身 (platform=$$platform, url=$$url)"; \
+	curl -fsSL "$$url" -o scripts/ci/fetch-scripts.sh
+```
+
+三个目标的分工：`install-fetch-scripts` 用于新仓库或脚本被删后重建，会顺带执行一次同步；`fetch-scripts` 是日常同步（清单里的脚本缺失就下载，已存在的比 sha256，不同才覆盖）；`update-fetch-scripts` 只换自举脚本本身、不碰其它脚本，想换分支或 tag 时改里面的 URL 的 `main` 即可。
+
 之后日常同步只需：
 
 ```sh
@@ -198,7 +249,7 @@ sh scripts/ci/fetch-scripts.sh --npm-version 0.0.1-nightly.20261126  # 指定 np
 
 npm 源分两种取法：jsDelivr（`cdn.jsdelivr.net/npm/<包>@<版本>/<path>`）和 unpkg（`unpkg.com/<包>@<版本>/<path>`，`app.unpkg.com` 只是文件浏览界面）能按路径直接取单文件；官方 registry 和镜像（`registry.npmjs.org` / `registry.npmmirror.com` / `mirrors.cloud.tencent.com/npm`）只有整包接口，脚本会先把 `<包>-<版本>.tgz` 下载到临时目录（每次运行每个镜像最多一次）再用 `tar -xzOf` 取单个文件，因此这类源额外依赖 `tar`。`latest` / dist-tag 会先向对应 registry 解析成具体版本号，整包路径里用具体版本。
 
-本地已有同名文件时不会直接信任：先下载远端内容算 sha256，与本地一致就跳过、不一致就覆盖，所以仓库里不会停着旧版本脚本。下载先写临时文件、比对通过才 `mv`，失败不会破坏已有文件；`.sh` 必须以 `#!` 开头才落盘，避免把错误页面写成脚本。当前清单：`scripts/ci/delete-release.sh`、`scripts/ci/describe-artifact.sh`、`scripts/ci/render-ci-notice.sh`。
+本地已有同名文件时不会直接信任：先下载远端内容算 sha256，与本地一致就跳过、不一致就覆盖，所以仓库里不会停着旧版本脚本。下载先写临时文件、比对通过才 `mv`，失败不会破坏已有文件；`.sh` 必须以 `#!` 开头才落盘，避免把错误页面写成脚本。当前清单见 `fetch-scripts.sh` 的 `manifest()`：`scripts/format.sh`、`scripts/lib.sh`、`scripts/get-build-time.sh`，以及 `scripts/ci/` 下的 `delete-release.sh`、`describe-artifact.sh`、`render-ci-notice.sh`、`goreleaser-config.sh`、`generate-sha256sums.sh`。注意 `scripts/format.sh` 现在要求仓库根有 `.formatrc` 才能运行，而项目配置（目标、排除等）各仓库不同、不随脚本下发，需要在业务仓库里自己建一份，否则脚本会直接退出（退出码 2）。
 
 时间 / 日期的取值与时区约定见 [`scripts/ci/time-and-date.md`](scripts/ci/time-and-date.md)（CNB 用北京时间，其余用 UTC）。
 
@@ -213,9 +264,9 @@ scripts/format.sh yaml      # 直接调用脚本，支持 yaml|json|sql|shell|ma
 FORMAT_STRICT=1 make format # 工具缺失时直接失败（默认只打印安装提示并跳过）
 ```
 
-涉及工具：`yamlfmt`、`gojq`、`sql-formatter`、`markdownfmt`、`shfmt`、`dockerfmt`。脚本不会自动安装工具，缺失时会打印对应的 `go install` 命令。格式化目标路径和参数集中在 `scripts/format.sh` 顶部的「可自定义配置区」，移植到其他项目时只需修改这一段。
+涉及工具：`yamlfmt`、`gojq`、`sql-formatter`、`markdownfmt`、`shfmt`、`dockerfmt`。脚本不会自动安装工具，缺失时会打印对应的 `go install` 命令。项目配置放在仓库根的 `.formatrc`（bash 赋值语法，脚本启动时 `source` 它）：参数、文件名匹配、目标、排除都在里面，与 `scripts/format.sh` 顶部的默认配置区一一对应，写了的项覆盖默认值，和默认值相同的项可以直接删掉、删掉即跟随脚本默认；工具命令与安装提示属于通用值，留在脚本里。**配置文件必需**，找不到就直接退出（退出码 2），不做任何格式化。移植到其他项目时，复制 `scripts/format.sh` 与 `scripts/lib.sh`，再照本仓库 `.formatrc` 的样子写一份即可，脚本本身不用动。需要另一份配置（比如多个项目共享）时用 `FORMAT_CONFIG=/path/to/rc` 指定。
 
-7 个步骤都支持排除，配置项分别是 `YAML_EXCLUDES`、`JSON_EXCLUDES`、`JSON5_EXCLUDES`、`SQL_EXCLUDES`、`SHELL_EXCLUDES`、`MARKDOWN_EXCLUDES`、`DOCKER_EXCLUDES`。模式是 glob：写具体文件就排除那个文件（如 `"package.json"`），写 `"./vendor/*"` 就排除整个目录下的内容，对目录扫描结果和显式列出的目标同样生效，命中的会打印「跳过被排除的 X 目标」。
+7 个步骤都支持排除，配置项分别是 `YAML_EXCLUDES`、`JSON_EXCLUDES`、`JSON5_EXCLUDES`、`SQL_EXCLUDES`、`SHELL_EXCLUDES`、`MARKDOWN_EXCLUDES`、`DOCKER_EXCLUDES`，都写在 `.formatrc` 里。模式是 glob：写具体文件就排除那个文件（如 `"package.json"`），写 `"./vendor/*"` 就排除整个目录下的内容，对目录扫描结果和显式列出的目标同样生效，命中的会打印「跳过被排除的 X 目标」。
 
 工具解析按三段式进行：仓库有 `go.mod` 且该工具已用 `tool` 指令声明时，优先用 `go tool <工具名>`（版本随 `go.mod` 锁定，不依赖 PATH）；否则回退到 PATH 里的同名命令；两者都不可用才跳过（`FORMAT_STRICT=1` 时改为失败）。用 `go get -tool github.com/google/yamlfmt/cmd/yamlfmt@latest` 这类命令即可把工具声明进 `go.mod`，之后无需再单独安装。
 
@@ -233,16 +284,6 @@ MINIFY_OUT=build/min make minify   # 换产物目录
 压缩会删掉整行注释和空行，但有三处必须原样保留，否则脚本会被改坏：shebang；第 2 行到第一个空行的头部注释块（`delete-release.sh` / `fetch-scripts.sh` 的 `usage()` 靠 `sed -n '2,/^$/p' "$0"` 从这里取正文，删了 `--help` 就废）；以及 heredoc 内部（脚本清单、自检用例都在里面）。行首缩进同样不动。
 
 每个产物写入前都会过两道校验：按 shebang 选 `sh -n` / `bash -n` 做语法检查，并比对头部用法段与原文件一致；任一不通过就报错且不写盘。
-
-## 多远程同步
-
-`Makefile` 中的 `sync` / `push` / `push-force` 用于同时操作多个远程，远程列表来自 `GIT_REMOTE`（逗号分隔），优先级为：环境变量 > `.env` > 默认值 `origin`。
-
-```sh
-GIT_REMOTE=origin,github make sync
-```
-
-`sync` 会依次 `fetch` 并 `merge --ff-only`，然后向所有远程 `push`；`push-force` 会执行 `git push --force`，使用前请确认影响。
 
 ## 仓库
 

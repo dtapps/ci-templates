@@ -22,7 +22,9 @@
 #   scripts/format.sh docker       # 仅 Dockerfile
 #
 # 移植到其它项目：
-#   只改文件顶部的「可自定义配置区」（工具、参数、扫描路径），函数体无需改动。
+#   复制本脚本与 scripts/lib.sh，再在项目根写一个 .formatrc（参数 / 目标 / 排除等
+#   项目相关信息）。工具命令与安装提示等通用值留在脚本里；没有 .formatrc 时脚本
+#   直接退出，不做任何格式化。
 #
 # 环境变量：
 #   FORMAT_STRICT=1   工具缺失时以非 0 退出（CI 想强制要求时用）
@@ -41,15 +43,17 @@ cd "$ROOT_DIR"
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ###############################################################################
-# 可自定义配置区（复制到其它项目时，只改这一段即可）
+# 默认配置区（兜底值，与具体项目无关）
+#
+# 各项目实际使用的值写在仓库根的 .formatrc，脚本稍后 source 它：
+# 那里与这里一一对应，出现过的项覆盖这里，没出现的项沿用这里的值。
+# 所以 .formatrc 既可以只写关心的几项，也可以把整段照抄改值。
 #
 # - *_CMD / *_INSTALL：工具命令名、缺失时的安装提示（提示只打印，不会执行）
-# - *_ARGS：传给工具的参数；数组可以留空，写成 ()
-# - *_TARGETS / *_DIRS：路径相对仓库根目录，不存在或配置为空则跳过该步骤
-# - *_EXCLUDES：排除模式（case 的 glob 语法，对收集到的文件路径匹配）：
-#   写文件可排除单个文件（"./README.md"），写目录内容可排除整片
-#   （"./node_modules/*"）。不是具体路径，不做存在性检查，7 个步骤都支持。
-# - *_GLOB：文件名匹配（供 find -name 使用）
+# - *_CONF / *_ARGS / *_GLOB：工具配置文件、参数、文件名匹配（供 find -name 使用）
+# - *_TARGETS / *_DIRS / *_EXCLUDES：目标与排除
+#   （*_EXCLUDES 是 [[ ]] 的 glob，写文件排除单个文件、写 "./dir/*" 排除整片，
+#   不是具体路径，不做存在性检查）
 #
 # 数组统一用 ${arr[@]+"${arr[@]}"} 展开：macOS 自带 bash 3.2 在 set -u 下
 # 展开空数组会报 unbound variable，这样写才能兼容且允许把数组留空。
@@ -73,99 +77,97 @@ SHFMT_INSTALL="go install mvdan.cc/sh/v3/cmd/shfmt@latest"
 DOCKERFMT_CMD="dockerfmt"
 DOCKERFMT_INSTALL="go install github.com/reteps/dockerfmt@latest"
 
-# YAML：配置文件（留空或文件不存在则用工具默认配置）、额外参数、目标文件/目录
+# YAML：配置文件（留空或文件不存在则用工具默认配置）、额外参数
 YAMLFMT_CONF=".yamlfmt"
 YAMLFMT_ARGS=()
-YAML_TARGETS=(
-  ".cnb"
-  ".github"
-  "announcement-cleanup-15.yml"
-  "announcement-cleanup-30.yml"
-  "announcement-cleanup-180.yml"
-  "announcement-cleanup.yml"
-  "cnb-sechook.yml"
-  "code-review.yml"
-  "code-security-config.yml"
-  "codewiki-tag-push.yml"
-  "codewiki.yml"
-  "knowledge-base-tag-push-issue.yml"
-  "knowledge-base.yml"
-  "release-cleanup-by-count-5.yml"
-  "release-cleanup-by-count-10.yml"
-  "release-cleanup-by-count-20.yml"
-  "release-cleanup-by-count-30.yml"
-  "release-cleanup-by-count-50.yml"
-  "release-cleanup-by-days-30.yml"
-  "release-cleanup-by-days-180.yml"
-  "release-cleanup-by-days.yml"
-  "release-cleanup-dry-run.yml"
-  "release-cleanup-regex.yml"
-  "release-cleanup.yml"
-  "sca.yml"
-)
-YAML_EXCLUDES=()
 
-# JSON：严格 JSON，工具参数（gojq 过滤器）、目标、文件名匹配、排除路径
-# 规则：
-# - 目录：递归扫描 JSON_GLOB（*.json），受 JSON_EXCLUDES 约束；
-# - 文件：按显式路径直接格式化，不看后缀，适合 fpkg 这类无后缀 JSON；
-# - JSON_EXCLUDES 同时作用于目录扫描和显式文件；
-# - 带注释 / 无引号 key / 尾逗号的 JSON5 不在这里，走下面的 JSON5 步骤。
-# JSON_TARGETS=() 即整个步骤跳过；不存在的目标会自动跳过。
+# JSON：严格 JSON，参数（gojq 过滤器）、文件名匹配
+# 目标写目录会递归扫描 JSON_GLOB（*.json），写文件则按显式路径直接格式化、
+# 不看后缀（适合 fpkg 这类无后缀 JSON）；两种来源都会先过 JSON_EXCLUDES。
+# 带注释 / 无引号 key / 尾逗号的 JSON5 不在这里，走下面的 JSON5 步骤。
 JSONFMT_ARGS=(.)
-JSON_TARGETS=(
-  "package.json"
-)
 JSON_GLOB="*.json"
-JSON_EXCLUDES=()
 
 # JSON5：用 jsonfmt（Go 工具）处理 gojq 无法解析的 JSON5。
 # - 它保留注释、无引号 key、尾逗号；-t 表示多行时保留尾逗号；
-# - 只收显式文件路径，不做目录扫描；JSON5_TARGETS=() 即跳过。
+# - 只收显式文件路径，不做目录扫描。
 JSON5FMT_ARGS=(-t)
-JSON5_TARGETS=(
-  ".github/renovate.json5"
-)
-JSON5_EXCLUDES=()
 
-# SQL：工具参数（-l 指定方言）、扫描目录/文件、文件名匹配、排除模式
-# 当前项目 SQL 快照在 sql/；复制到别的项目时按实际目录改 SQL_TARGETS，
-# 不存在的目录会自动跳过，SQL_TARGETS=() 即整个步骤跳过。
+# SQL：参数（-l 指定方言）、文件名匹配
 SQLFMT_ARGS=(--fix -l sqlite)
-SQL_TARGETS=()
 SQL_GLOB="*.sql"
-SQL_EXCLUDES=()
 
-# Markdown：工具参数、文件名匹配、排除模式
-# MARKDOWN_EXCLUDES 是排除模式（见顶部说明），不是待检查的路径，无需存在。
+# Markdown：参数、文件名匹配、默认排除（整仓按 MARKDOWN_GLOB 扫描）
+# 默认排除版本库目录；.formatrc 若覆盖 MARKDOWN_EXCLUDES，记得把这一项带上。
 MARKDOWNFMT_ARGS=(-w)
 MARKDOWN_GLOB="*.md"
 MARKDOWN_EXCLUDES=(
   './.git/*'
 )
 
-# Shell：shfmt 参数、目标、文件名匹配、排除路径
+# Shell：shfmt 参数、文件名匹配
 # shfmt 收到目录时会自己递归“检测 shell 文件”（不是按后缀），可能扫到
 # node_modules/.bin 等外部脚本；这里统一自己收集文件再交给 shfmt：
 # - 目录：递归扫描 SHELL_GLOB（*.sh），受 SHELL_EXCLUDES 约束；
 # - 文件：按显式路径直接格式化，不看后缀（fpkg/cmd 下都是无后缀脚本）；
 # - SHELL_EXCLUDES 同时作用于目录扫描和显式文件。
-# SHELL_TARGETS=() 即整个步骤跳过；不存在的目标会自动跳过。
 SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
-SHELL_TARGETS=(
-  "scripts/"
-)
 SHELL_GLOB="*.sh"
-SHELL_EXCLUDES=()
 
-# Dockerfile：扫描目录、文件名匹配、dockerfmt 参数、排除模式
-DOCKER_DIRS=(
-  ".cnb"
-  ".github"
-)
+# Dockerfile：文件名匹配、dockerfmt 参数
 DOCKER_GLOB="Dockerfile*"
 DOCKERFMT_ARGS=(-w)
+
+# 目标 / 排除：项目相关，默认全空，由下面的 .formatrc 覆盖。
+# *_EXCLUDES 是排除模式（[[ ]] 的 glob，对收集到的文件路径匹配）：
+# 写文件可排除单个文件（"./README.md"），写目录内容可排除整片
+# （"./node_modules/*"）。不是具体路径，不做存在性检查，7 个步骤都支持。
+YAML_TARGETS=()
+YAML_EXCLUDES=()
+JSON_TARGETS=()
+JSON_EXCLUDES=()
+JSON5_TARGETS=()
+JSON5_EXCLUDES=()
+SQL_TARGETS=()
+SQL_EXCLUDES=()
+SHELL_TARGETS=()
+SHELL_EXCLUDES=()
+DOCKER_DIRS=()
 DOCKER_EXCLUDES=()
+
+###############################################################################
+# 项目配置：仓库根的 .formatrc（bash 赋值语法，必需）
+#
+# - 与上面的默认配置区一一对应；写了的项覆盖默认值，没写的沿用默认值。
+# - 数组是整体覆盖，不是追加。
+# - 路径与模式都相对仓库根目录，不存在的目标会自动跳过。
+# - FORMAT_CONFIG=/path/to/other-rc 可指定别的配置文件（CI 里共享一份配置时用）。
+# - 找不到配置文件就直接退出，不做任何格式化（-h/--help 例外，只打印用法）。
+###############################################################################
+
+FORMAT_CONFIG="${FORMAT_CONFIG:-$ROOT_DIR/.formatrc}"
+
+# 帮助信息不依赖配置，配置文件缺失时也能看。
+case "${1:-}" in
+  -h | --help)
+    printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|all]\n' "$0"
+    printf '配置: %s（可用 FORMAT_CONFIG 指定）\n' "$FORMAT_CONFIG"
+    exit 0
+    ;;
+esac
+
+if [ ! -f "$FORMAT_CONFIG" ]; then
+  printf '❌ 未找到配置文件: %s\n' "$FORMAT_CONFIG" >&2
+  printf '   本脚本必须先有项目配置才能运行：照仓库里 .formatrc 的样子建一份，\n' >&2
+  printf '   或用 FORMAT_CONFIG=<路径> 指定已有配置。\n' >&2
+  exit 2
+fi
+
+# 配置文件只做变量赋值、不应产生输出；变量都已在上方定义，set -u 下也安全。
+# 配置写错时 bash 会打印出错位置并直接中止脚本（不用额外做语法预检：
+# macOS 自带的 bash 3.2 对「括号未闭合」这类 EOF 错误，`bash -n` 会误返回 0）。
+# shellcheck source=/dev/null
+source "$FORMAT_CONFIG"
 
 ###############################################################################
 
@@ -582,9 +584,6 @@ main() {
       run_step "Shell 格式化" fmt_shell
       run_step "Markdown 格式化" fmt_markdown
       run_step "Dockerfile 格式化" fmt_docker
-      ;;
-    -h | --help)
-      printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|all]\n' "$0"
       ;;
     *)
       printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|all]\n' "$0" >&2
