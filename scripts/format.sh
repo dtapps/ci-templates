@@ -46,7 +46,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # - *_CMD / *_INSTALL：工具命令名、缺失时的安装提示（提示只打印，不会执行）
 # - *_ARGS：传给工具的参数；数组可以留空，写成 ()
 # - *_TARGETS / *_DIRS：路径相对仓库根目录，不存在或配置为空则跳过该步骤
-# - *_EXCLUDES：find -path 的 glob 模式，不是具体路径，不做存在性检查
+# - *_EXCLUDES：排除模式（case 的 glob 语法，对收集到的文件路径匹配）：
+#   写文件可排除单个文件（"./README.md"），写目录内容可排除整片
+#   （"./node_modules/*"）。不是具体路径，不做存在性检查，7 个步骤都支持。
 # - *_GLOB：文件名匹配（供 find -name 使用）
 #
 # 数组统一用 ${arr[@]+"${arr[@]}"} 展开：macOS 自带 bash 3.2 在 set -u 下
@@ -107,7 +109,7 @@ YAML_EXCLUDES=()
 # 规则：
 # - 目录：递归扫描 JSON_GLOB（*.json），受 JSON_EXCLUDES 约束；
 # - 文件：按显式路径直接格式化，不看后缀，适合 fpkg 这类无后缀 JSON；
-# - JSON_EXCLUDES 只对目录扫描生效，显式文件一定会被处理；
+# - JSON_EXCLUDES 同时作用于目录扫描和显式文件；
 # - 带注释 / 无引号 key / 尾逗号的 JSON5 不在这里，走下面的 JSON5 步骤。
 # JSON_TARGETS=() 即整个步骤跳过；不存在的目标会自动跳过。
 JSONFMT_ARGS=(.)
@@ -124,8 +126,9 @@ JSON5FMT_ARGS=(-t)
 JSON5_TARGETS=(
   ".github/renovate.json5"
 )
+JSON5_EXCLUDES=()
 
-# SQL：工具参数（-l 指定方言）、扫描目录、文件名匹配、排除路径
+# SQL：工具参数（-l 指定方言）、扫描目录/文件、文件名匹配、排除模式
 # 当前项目 SQL 快照在 sql/；复制到别的项目时按实际目录改 SQL_TARGETS，
 # 不存在的目录会自动跳过，SQL_TARGETS=() 即整个步骤跳过。
 SQLFMT_ARGS=(--fix -l sqlite)
@@ -133,8 +136,8 @@ SQL_TARGETS=()
 SQL_GLOB="*.sql"
 SQL_EXCLUDES=()
 
-# Markdown：工具参数、文件名匹配、排除路径
-# MARKDOWN_EXCLUDES 是 find -path 的 glob 模式，不是待检查的路径，无需存在。
+# Markdown：工具参数、文件名匹配、排除模式
+# MARKDOWN_EXCLUDES 是排除模式（见顶部说明），不是待检查的路径，无需存在。
 MARKDOWNFMT_ARGS=(-w)
 MARKDOWN_GLOB="*.md"
 MARKDOWN_EXCLUDES=(
@@ -146,7 +149,7 @@ MARKDOWN_EXCLUDES=(
 # node_modules/.bin 等外部脚本；这里统一自己收集文件再交给 shfmt：
 # - 目录：递归扫描 SHELL_GLOB（*.sh），受 SHELL_EXCLUDES 约束；
 # - 文件：按显式路径直接格式化，不看后缀（fpkg/cmd 下都是无后缀脚本）；
-# - SHELL_EXCLUDES 只对目录扫描生效，显式文件一定会被处理。
+# - SHELL_EXCLUDES 同时作用于目录扫描和显式文件。
 # SHELL_TARGETS=() 即整个步骤跳过；不存在的目标会自动跳过。
 SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_TARGETS=(
@@ -155,13 +158,14 @@ SHELL_TARGETS=(
 SHELL_GLOB="*.sh"
 SHELL_EXCLUDES=()
 
-# Dockerfile：扫描目录、文件名匹配、dockerfmt 参数
+# Dockerfile：扫描目录、文件名匹配、dockerfmt 参数、排除模式
 DOCKER_DIRS=(
   ".cnb"
   ".github"
 )
 DOCKER_GLOB="Dockerfile*"
 DOCKERFMT_ARGS=(-w)
+DOCKER_EXCLUDES=()
 
 ###############################################################################
 
@@ -217,6 +221,29 @@ targets_exist() {
   return 0
 }
 
+# is_excluded <路径> [排除模式...]：路径是否命中 *_EXCLUDES 里的模式。
+#
+# 匹配用 [[ ]] 的 glob（不是 case），所以既能排除单个文件（"./README.md"），
+# 也能排除整个目录下的内容（"./node_modules/*"）。模式形如 "./x/y" 或 "x/y" 都能用：
+# find 输出带 "./" 前缀，而 *_TARGETS 里的路径通常不带，判断时两种形式都比一遍。
+# 没有配置排除项时恒返回 1（不排除），调用方无需额外判断。
+is_excluded() {
+  local path="$1" pat norm
+  shift
+  case "$path" in
+    ./*) norm="$path" ;;
+    *) norm="./$path" ;;
+  esac
+  for pat in "$@"; do
+    # 右侧必须保持未加引号才按 glob 匹配（加了引号就变成字面量比较）。
+    # shellcheck disable=SC2053
+    if [[ $path == $pat || $norm == $pat ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 fmt_yaml() {
   targets_exist "YAML" ${YAML_TARGETS[@]+"${YAML_TARGETS[@]}"} || return 0
   if ! tool_cmd "$YAMLFMT_CMD"; then
@@ -233,23 +260,25 @@ fmt_yaml() {
     fi
   fi
 
-  local dir f p
-  local -a find_args=()
-  for p in ${YAML_EXCLUDES[@]+"${YAML_EXCLUDES[@]}"}; do
-    find_args+=(-not -path "$p")
-  done
-
+  local dir f
   # 自己收集 YAML 文件再交给 yamlfmt：yamlfmt 自带的 -exclude 只按目录名匹配，
-  # 与其它步骤统一用 find -path 排除（YAML_EXCLUDES）的口径对不上。
-  # 目录递归收集，单文件目标直接取用。
+  # 与其它步骤统一用 *_EXCLUDES 排除的口径对不上。
+  # 目录递归收集，单文件目标直接取用，两者都会先过一遍排除规则。
   local -a yaml_files=()
   for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
     if [ -d "$dir" ]; then
       while IFS= read -r -d '' f; do
+        if is_excluded "$f" ${YAML_EXCLUDES[@]+"${YAML_EXCLUDES[@]}"}; then
+          continue
+        fi
         yaml_files+=("$f")
-      done < <(find "$dir" -type f \( -name '*.yml' -o -name '*.yaml' \) ${find_args[@]+"${find_args[@]}"} -print0)
+      done < <(find "$dir" -type f \( -name '*.yml' -o -name '*.yaml' \) -print0)
     elif [ -f "$dir" ]; then
-      yaml_files+=("$dir")
+      if is_excluded "$dir" ${YAML_EXCLUDES[@]+"${YAML_EXCLUDES[@]}"}; then
+        log "跳过被排除的 YAML 目标: $dir"
+      else
+        yaml_files+=("$dir")
+      fi
     fi
   done
 
@@ -272,20 +301,23 @@ fmt_markdown() {
     return 0
   fi
 
-  local f p
-  local -a find_args=()
-  for p in ${MARKDOWN_EXCLUDES[@]+"${MARKDOWN_EXCLUDES[@]}"}; do
-    find_args+=(-not -path "$p")
-  done
-
+  local f count=0
   log "使用 ${TOOL_CMD[*]} 格式化 Markdown..."
   while IFS= read -r -d '' f; do
+    if is_excluded "$f" ${MARKDOWN_EXCLUDES[@]+"${MARKDOWN_EXCLUDES[@]}"}; then
+      continue
+    fi
     "${TOOL_CMD[@]}" ${MARKDOWNFMT_ARGS[@]+"${MARKDOWNFMT_ARGS[@]}"} "$f" || {
       printf '❌ %s 格式化失败: %s\n' "$MARKDOWNFMT_CMD" "$f" >&2
       return 1
     }
-  done < <(find . -type f -name "$MARKDOWN_GLOB" ${find_args[@]+"${find_args[@]}"} -print0)
-  log "Markdown 格式化完成（${TOOL_CMD[*]}）。"
+    count=$((count + 1))
+  done < <(find . -type f -name "$MARKDOWN_GLOB" -print0)
+  if [ "$count" -eq 0 ]; then
+    log "没有可格式化的 Markdown 文件，跳过。"
+    return 0
+  fi
+  log "Markdown 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
 }
 
 fmt_shell() {
@@ -296,21 +328,23 @@ fmt_shell() {
   fi
 
   local f p
-  local -a find_args=()
-  for p in ${SHELL_EXCLUDES[@]+"${SHELL_EXCLUDES[@]}"}; do
-    find_args+=(-not -path "$p")
-  done
-
   # 不把目录直接交给 shfmt：它自带的 detect 会按可执行位/shebang 递归识别，
   # 容易扫进 node_modules/.bin；这里按 SHELL_GLOB + SHELL_EXCLUDES 自己收集。
   local -a shell_files=()
   for p in ${FILTERED[@]+"${FILTERED[@]}"}; do
     if [ -d "$p" ]; then
       while IFS= read -r -d '' f; do
+        if is_excluded "$f" ${SHELL_EXCLUDES[@]+"${SHELL_EXCLUDES[@]}"}; then
+          continue
+        fi
         shell_files+=("$f")
-      done < <(find "$p" -type f -name "$SHELL_GLOB" ${find_args[@]+"${find_args[@]}"} -print0)
+      done < <(find "$p" -type f -name "$SHELL_GLOB" -print0)
     elif [ -f "$p" ]; then
-      shell_files+=("$p")
+      if is_excluded "$p" ${SHELL_EXCLUDES[@]+"${SHELL_EXCLUDES[@]}"}; then
+        log "跳过被排除的 Shell 目标: $p"
+      else
+        shell_files+=("$p")
+      fi
     else
       log "跳过非目录/非文件的 Shell 目标: $p"
     fi
@@ -336,19 +370,38 @@ fmt_docker() {
     return 0
   fi
 
-  log "使用 ${TOOL_CMD[*]} 格式化 Dockerfile..."
-  local dir
+  local dir f
+  # 先收集成列表再一次性交给 dockerfmt：这样调用前就能按 DOCKER_EXCLUDES 过滤。
+  local -a docker_files=()
   for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
-    [ -d "$dir" ] || {
-      log "跳过非目录的 Dockerfile 目标: $dir"
-      continue
-    }
-    find "$dir" -type f -name "$DOCKER_GLOB" \
-      -exec "${TOOL_CMD[@]}" ${DOCKERFMT_ARGS[@]+"${DOCKERFMT_ARGS[@]}"} {} + || {
-      printf '❌ %s 格式化失败\n' "$DOCKERFMT_CMD" >&2
-      return 1
-    }
+    if [ -d "$dir" ]; then
+      while IFS= read -r -d '' f; do
+        if is_excluded "$f" ${DOCKER_EXCLUDES[@]+"${DOCKER_EXCLUDES[@]}"}; then
+          continue
+        fi
+        docker_files+=("$f")
+      done < <(find "$dir" -type f -name "$DOCKER_GLOB" -print0)
+    elif [ -f "$dir" ]; then
+      if is_excluded "$dir" ${DOCKER_EXCLUDES[@]+"${DOCKER_EXCLUDES[@]}"}; then
+        log "跳过被排除的 Dockerfile 目标: $dir"
+      else
+        docker_files+=("$dir")
+      fi
+    else
+      log "跳过非目录/非文件的 Dockerfile 目标: $dir"
+    fi
   done
+
+  if [ "${#docker_files[@]}" -eq 0 ]; then
+    log "没有可格式化的 Dockerfile，跳过。"
+    return 0
+  fi
+
+  log "使用 ${TOOL_CMD[*]} 格式化 Dockerfile（${#docker_files[@]} 个文件）..."
+  "${TOOL_CMD[@]}" ${DOCKERFMT_ARGS[@]+"${DOCKERFMT_ARGS[@]}"} "${docker_files[@]}" || {
+    printf '❌ %s 格式化失败\n' "$DOCKERFMT_CMD" >&2
+    return 1
+  }
   log "Dockerfile 格式化完成（${TOOL_CMD[*]}）。"
 }
 
@@ -360,20 +413,23 @@ fmt_json() {
   fi
 
   local f p tmp count=0
-  local -a find_args=()
-  for p in ${JSON_EXCLUDES[@]+"${JSON_EXCLUDES[@]}"}; do
-    find_args+=(-not -path "$p")
-  done
-
   # 目录只扫 JSON_GLOB；显式文件直接加入，不看后缀（fpkg 的配置就是无后缀 JSON）。
+  # 两种来源都会先过 JSON_EXCLUDES，所以排除项对显式文件同样生效。
   local -a json_files=()
   for p in ${FILTERED[@]+"${FILTERED[@]}"}; do
     if [ -d "$p" ]; then
       while IFS= read -r -d '' f; do
+        if is_excluded "$f" ${JSON_EXCLUDES[@]+"${JSON_EXCLUDES[@]}"}; then
+          continue
+        fi
         json_files+=("$f")
-      done < <(find "$p" -type f -name "$JSON_GLOB" ${find_args[@]+"${find_args[@]}"} -print0)
+      done < <(find "$p" -type f -name "$JSON_GLOB" -print0)
     elif [ -f "$p" ]; then
-      json_files+=("$p")
+      if is_excluded "$p" ${JSON_EXCLUDES[@]+"${JSON_EXCLUDES[@]}"}; then
+        log "跳过被排除的 JSON 目标: $p"
+      else
+        json_files+=("$p")
+      fi
     else
       log "跳过非目录/非文件的 JSON 目标: $p"
     fi
@@ -427,6 +483,10 @@ fmt_json5() {
       log "跳过非文件的 JSON5 目标: $f"
       continue
     fi
+    if is_excluded "$f" ${JSON5_EXCLUDES[@]+"${JSON5_EXCLUDES[@]}"}; then
+      log "跳过被排除的 JSON5 目标: $f"
+      continue
+    fi
     # jsonfmt 从 stdin 读、往 stdout 写；沿用 JSON 步骤的临时文件写回方式保权限。
     tmp="$(mktemp "${f}.XXXXXX")" || return 1
     if ! "${TOOL_CMD[@]}" ${JSON5FMT_ARGS[@]+"${JSON5FMT_ARGS[@]}"} <"$f" >"$tmp"; then
@@ -455,25 +515,35 @@ fmt_sql() {
     return 0
   fi
 
-  local dir f p count=0
-  local -a find_args=()
-  for p in ${SQL_EXCLUDES[@]+"${SQL_EXCLUDES[@]}"}; do
-    find_args+=(-not -path "$p")
+  local dir f count=0
+  # 目录递归收集，显式文件直接取用，两者都会先过 SQL_EXCLUDES。
+  local -a sql_files=()
+  for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
+    if [ -d "$dir" ]; then
+      while IFS= read -r -d '' f; do
+        if is_excluded "$f" ${SQL_EXCLUDES[@]+"${SQL_EXCLUDES[@]}"}; then
+          continue
+        fi
+        sql_files+=("$f")
+      done < <(find "$dir" -type f -name "${SQL_GLOB}" -print0)
+    elif [ -f "$dir" ]; then
+      if is_excluded "$dir" ${SQL_EXCLUDES[@]+"${SQL_EXCLUDES[@]}"}; then
+        log "跳过被排除的 SQL 目标: $dir"
+      else
+        sql_files+=("$dir")
+      fi
+    else
+      log "跳过非目录/非文件的 SQL 目标: $dir"
+    fi
   done
 
-  log "使用 ${TOOL_CMD[*]} 格式化 SQL..."
-  for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
-    [ -d "$dir" ] || {
-      log "跳过非目录的 SQL 目标: ${dir}"
-      continue
+  log "使用 ${TOOL_CMD[*]} 格式化 SQL（${#sql_files[@]} 个文件）..."
+  for f in ${sql_files[@]+"${sql_files[@]}"}; do
+    "${TOOL_CMD[@]}" ${SQLFMT_ARGS[@]+"${SQLFMT_ARGS[@]}"} "$f" || {
+      printf '❌ %s 格式化失败: %s\n' "${SQLFMT_CMD}" "$f" >&2
+      return 1
     }
-    while IFS= read -r -d '' f; do
-      "${TOOL_CMD[@]}" ${SQLFMT_ARGS[@]+"${SQLFMT_ARGS[@]}"} "$f" || {
-        printf '❌ %s 格式化失败: %s\n' "${SQLFMT_CMD}" "$f" >&2
-        return 1
-      }
-      count=$((count + 1))
-    done < <(find "$dir" -type f -name "${SQL_GLOB}" ${find_args[@]+"${find_args[@]}"} -print0)
+    count=$((count + 1))
   done
   if [ "$count" -eq 0 ]; then
     log "没有可格式化的 SQL 文件，跳过。"

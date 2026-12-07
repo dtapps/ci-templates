@@ -215,6 +215,8 @@ FORMAT_STRICT=1 make format # 工具缺失时直接失败（默认只打印安�
 
 涉及工具：`yamlfmt`、`gojq`、`sql-formatter`、`markdownfmt`、`shfmt`、`dockerfmt`。脚本不会自动安装工具，缺失时会打印对应的 `go install` 命令。格式化目标路径和参数集中在 `scripts/format.sh` 顶部的「可自定义配置区」，移植到其他项目时只需修改这一段。
 
+7 个步骤都支持排除，配置项分别是 `YAML_EXCLUDES`、`JSON_EXCLUDES`、`JSON5_EXCLUDES`、`SQL_EXCLUDES`、`SHELL_EXCLUDES`、`MARKDOWN_EXCLUDES`、`DOCKER_EXCLUDES`。模式是 glob：写具体文件就排除那个文件（如 `"package.json"`），写 `"./vendor/*"` 就排除整个目录下的内容，对目录扫描结果和显式列出的目标同样生效，命中的会打印「跳过被排除的 X 目标」。
+
 工具解析按三段式进行：仓库有 `go.mod` 且该工具已用 `tool` 指令声明时，优先用 `go tool <工具名>`（版本随 `go.mod` 锁定，不依赖 PATH）；否则回退到 PATH 里的同名命令；两者都不可用才跳过（`FORMAT_STRICT=1` 时改为失败）。用 `go get -tool github.com/google/yamlfmt/cmd/yamlfmt@latest` 这类命令即可把工具声明进 `go.mod`，之后无需再单独安装。
 
 ## 脚本压缩
