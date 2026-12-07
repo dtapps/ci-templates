@@ -1,0 +1,323 @@
+name: 发布 Skill 版本
+
+# 只做两件事：解析版本 → 把仓库内的 Skill 发布到各平台。
+# 仓库差异区只有 SKILL_DIRS 一处，换仓库只改这一段。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本 tag，例如 v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# 仓库差异区：换仓库只改这一段
+env:
+  SKILL_DIRS: skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk
+
+jobs:
+  # 解析版本；下游一律消费这里的 outputs，不再各自重复解析。
+  version-gate:
+    name: 校验发布版本
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+    env:
+      TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 解析版本号
+        id: version
+        uses: dtapps/release-version-action@v1.1.0
+        with:
+          mode: parse
+          version: ${{ env.TAG_INPUT }}
+          default_nightly: true
+          fetch_tags: false
+
+  # 三个发布平台的 Token 合并成一次检查，供下游 job 用 if 跳过。
+  publish-config:
+    name: 检查发布平台 Token
+    runs-on: ubuntu-26.04
+    needs: version-gate
+    continue-on-error: true
+    outputs:
+      skillhub: ${{ steps.check.outputs.skillhub }}
+      clawhub: ${{ steps.check.outputs.clawhub }}
+      secure_skills: ${{ steps.check.outputs.secure_skills }}
+    steps:
+      - name: 检查 Token
+        id: check
+        env:
+          SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+          SECURE_SKILLS_TOKEN: ${{ secrets.SECURE_SKILLS_TOKEN }}
+        run: |
+          [ -n "$SKILLHUB_TOKEN" ] && echo "skillhub=true" >> "$GITHUB_OUTPUT" || echo "skillhub=false" >> "$GITHUB_OUTPUT"
+          [ -n "$CLAWHUB_TOKEN" ] && echo "clawhub=true" >> "$GITHUB_OUTPUT" || echo "clawhub=false" >> "$GITHUB_OUTPUT"
+          [ -n "$SECURE_SKILLS_TOKEN" ] && echo "secure_skills=true" >> "$GITHUB_OUTPUT" || echo "secure_skills=false" >> "$GITHUB_OUTPUT"
+
+  skillhub:
+    name: 发布 SkillHub
+    runs-on: ubuntu-26.04
+    needs: [version-gate, publish-config]
+    if: needs['publish-config'].outputs.skillhub == 'true'
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      SKILLHUB_HOST: https://api.skillhub.cn
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs['version-gate'].outputs.tag }}
+      # version 是去掉 v 前缀的包版本号，逐个 Skill 写入 SKILL.md。
+      - name: 同步 Skill 版本
+        run: |
+          SKILL_VERSION="$VERSION" python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          for skill_dir in os.environ["SKILL_DIRS"].split():
+              path = Path(skill_dir) / "SKILL.md"
+              text = path.read_text()
+              parts = text.split("---", 2)
+              if len(parts) != 3 or parts[0].strip():
+                  raise SystemExit(f"{path} 缺少 frontmatter")
+              text, count = re.subn(
+                  r"(?m)^version:.*$",
+                  f"version: '{os.environ['SKILL_VERSION']}'",
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"{path} 缺少 version 字段")
+              path.write_text(text)
+          PY
+      - name: 安装 SkillHub CLI
+        run: |
+          curl -fsSL https://skillhub.cn/install/install.sh | bash -s -- --cli-only
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: 验证 SkillHub CLI
+        run: skillhub --version
+      - name: 登录 SkillHub
+        env:
+          SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
+        run: |
+          skillhub login --key "$SKILLHUB_TOKEN" --host "$SKILLHUB_HOST"
+          skillhub auth whoami
+      - name: 预检 Skill
+        run: |
+          for skill_dir in $SKILL_DIRS; do
+            skillhub publish "$skill_dir" --dry-run
+          done
+      - name: 发布 Skill
+        run: |
+          for skill_dir in $SKILL_DIRS; do
+            skillhub publish "$skill_dir" --changelog "发布 $TAG（$VERSION_TYPE / $CHANNEL，version=$VERSION）"
+          done
+
+  clawhub:
+    name: 发布 ClawHub
+    runs-on: ubuntu-26.04
+    needs: [version-gate, publish-config]
+    if: needs['publish-config'].outputs.clawhub == 'true'
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      SKILL_TAGS: ${{ needs['version-gate'].outputs.channel == 'stable' && 'latest' || needs['version-gate'].outputs.channel
+        }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs['version-gate'].outputs.tag }}
+      # 逐个 Skill 同步 version，并把 dir / slug / displayName 写进临时表格供发布步骤读取。
+      - name: 同步 Skill 版本
+        run: |
+          skills_table="$RUNNER_TEMP/skills.tsv"
+          echo "SKILLS_TABLE=$skills_table" >> "$GITHUB_ENV"
+          SKILL_VERSION="$VERSION" SKILLS_TABLE="$skills_table" python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          rows = []
+          for skill_dir in os.environ["SKILL_DIRS"].split():
+              path = Path(skill_dir) / "SKILL.md"
+              text = path.read_text()
+              parts = text.split("---", 2)
+              if len(parts) != 3 or parts[0].strip():
+                  raise SystemExit(f"{path} 缺少 frontmatter")
+              metadata = parts[1]
+
+              def field(name):
+                  match = re.search(
+                      rf"(?m)^{re.escape(name)}:[ \t]*(.*?)[ \t]*$",
+                      metadata,
+                  )
+                  if match is None or not match.group(1):
+                      raise SystemExit(f"{path} 缺少 {name} 字段")
+                  value = match.group(1)
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                      value = value[1:-1]
+                  return value
+
+              slug = field("slug")
+              display_name = field("displayName")
+              text, count = re.subn(
+                  r"(?m)^version:.*$",
+                  f"version: '{os.environ['SKILL_VERSION']}'",
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"{path} 缺少 version 字段")
+              path.write_text(text)
+              rows.append("\t".join((skill_dir, slug, display_name)))
+
+          Path(os.environ["SKILLS_TABLE"]).write_text("\n".join(rows) + "\n")
+          PY
+      - name: 安装 ClawHub CLI
+        run: npm install --global clawhub
+      - name: 验证 ClawHub CLI
+        run: clawhub --help
+      - name: 登录 ClawHub
+        env:
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+        run: |
+          clawhub login --token "$CLAWHUB_TOKEN"
+          clawhub whoami
+      - name: 预检 Skill
+        run: |
+          while IFS=$'\t' read -r skill_dir skill_slug skill_name; do
+            [ -n "$skill_dir" ] || continue
+            clawhub skill publish "$skill_dir" \
+              --slug "$skill_slug" \
+              --name "$skill_name" \
+              --version "$VERSION" \
+              --tags "$SKILL_TAGS" \
+              --dry-run
+          done < "$SKILLS_TABLE"
+      - name: 发布 Skill
+        run: |
+          while IFS=$'\t' read -r skill_dir skill_slug skill_name; do
+            [ -n "$skill_dir" ] || continue
+            clawhub skill publish "$skill_dir" \
+              --slug "$skill_slug" \
+              --name "$skill_name" \
+              --version "$VERSION" \
+              --tags "$SKILL_TAGS" \
+              --changelog "发布 $TAG（$VERSION_TYPE / $CHANNEL，version=$VERSION）"
+          done < "$SKILLS_TABLE"
+
+  secure-skills:
+    name: 发布 Secure Skills
+    runs-on: ubuntu-26.04
+    needs: [version-gate, publish-config]
+    if: needs['publish-config'].outputs.secure_skills == 'true'
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs['version-gate'].outputs.tag }}
+      # 逐个 Skill 同步 version，并把 dir / slug / displayName 写进临时表格供发布步骤读取。
+      - name: 同步 Skill 版本
+        run: |
+          skills_table="$RUNNER_TEMP/skills.tsv"
+          echo "SKILLS_TABLE=$skills_table" >> "$GITHUB_ENV"
+          SKILL_VERSION="$VERSION" SKILLS_TABLE="$skills_table" python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          rows = []
+          for skill_dir in os.environ["SKILL_DIRS"].split():
+              path = Path(skill_dir) / "SKILL.md"
+              text = path.read_text()
+              parts = text.split("---", 2)
+              if len(parts) != 3 or parts[0].strip():
+                  raise SystemExit(f"{path} 缺少 frontmatter")
+              metadata = parts[1]
+
+              def field(name):
+                  match = re.search(
+                      rf"(?m)^{re.escape(name)}:[ \t]*(.*?)[ \t]*$",
+                      metadata,
+                  )
+                  if match is None or not match.group(1):
+                      raise SystemExit(f"{path} 缺少 {name} 字段")
+                  value = match.group(1)
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                      value = value[1:-1]
+                  return value
+
+              slug = field("slug")
+              display_name = field("displayName")
+              text, count = re.subn(
+                  r"(?m)^version:.*$",
+                  f"version: '{os.environ['SKILL_VERSION']}'",
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"{path} 缺少 version 字段")
+              path.write_text(text)
+              rows.append("\t".join((skill_dir, slug, display_name)))
+
+          Path(os.environ["SKILLS_TABLE"]).write_text("\n".join(rows) + "\n")
+          PY
+      - name: 安装 Secure Skills CLI
+        run: npm install --global secure-skills-cli
+      - name: 验证 Secure Skills CLI
+        run: secure-skills --cli-version
+      - name: 登录 Secure Skills
+        env:
+          SECURE_SKILLS_TOKEN: ${{ secrets.SECURE_SKILLS_TOKEN }}
+        run: |
+          secure-skills login --token "$SECURE_SKILLS_TOKEN"
+          secure-skills whoami
+      - name: 发布 Skill
+        run: |
+          while IFS=$'\t' read -r skill_dir skill_slug skill_name; do
+            [ -n "$skill_dir" ] || continue
+            secure-skills publish "$skill_dir" \
+              --slug "$skill_slug" \
+              --name "$skill_name" \
+              --version "$VERSION" \
+              --changelog "发布 $TAG（$VERSION_TYPE / $CHANNEL，version=$VERSION）"
+          done < "$SKILLS_TABLE"

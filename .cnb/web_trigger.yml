@@ -11,6 +11,18 @@ branch:
             required: true
             default: nightly
             placeholder: 1.2.3 / 1.2.3-rc.1 / nightly
+      - name: 发布 Skill
+        description: 按输入的版本号 ${version} 发布 Skill
+        event: web_trigger_release_skill
+        inputs:
+          - name: 发布参数
+            inputs:
+              version:
+                name: 版本号
+                description: 请输入要发布的版本号，例如 v1.2.0
+                placeholder: 例如 v1.2.0
+                type: input
+                required: true
       - name: 生成 Code Wiki
         description: 重新分析仓库并生成 Code Wiki 文档
         event: web_trigger_codewiki # 触发的 CI 事件名

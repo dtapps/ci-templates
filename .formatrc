@@ -83,6 +83,7 @@ SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_GLOB="*.sh"
 SHELL_TARGETS=(
   "scripts/"
+  "skills/goreleaser-packaging-spec-with-fpk/scripts/"
 )
 SHELL_EXCLUDES=()
 
