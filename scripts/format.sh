@@ -26,6 +26,11 @@
 #
 # 环境变量：
 #   FORMAT_STRICT=1   工具缺失时以非 0 退出（CI 想强制要求时用）
+#
+# 工具解析（三段式，见 lib.sh 的 tool_cmd）：
+#   1. Go 项目（存在 go.mod）且工具已在 tool 指令里声明 → 用 `go tool <名称>`；
+#   2. 否则用 PATH 里的同名命令；
+#   3. 两者都没有 → 打印安装提示并跳过（FORMAT_STRICT=1 时失败）。
 
 set -euo pipefail
 
@@ -182,6 +187,11 @@ skip() {
   printf '%s⚠️  %s 未安装，跳过 %s 格式化。\n' "$LOG_PREFIX" "$tool" "$desc"
   printf '   本脚本不会自动安装工具，如需格式化请自行安装。\n'
   printf '   安装方式: %s\n' "$install"
+  case "$install" in
+    go\ install\ *)
+      printf '   或声明进 go.mod 后由 go tool 运行: go get -tool %s\n' "${install#go install }"
+      ;;
+  esac
   return 0
 }
 
@@ -209,7 +219,7 @@ targets_exist() {
 
 fmt_yaml() {
   targets_exist "YAML" ${YAML_TARGETS[@]+"${YAML_TARGETS[@]}"} || return 0
-  if ! command -v "$YAMLFMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$YAMLFMT_CMD"; then
     skip "$YAMLFMT_CMD" "$YAMLFMT_INSTALL" "YAML" || return 1
     return 0
   fi
@@ -248,16 +258,16 @@ fmt_yaml() {
     return 0
   fi
 
-  log "使用 $YAMLFMT_CMD 格式化 YAML（${#yaml_files[@]} 个文件）..."
-  "$YAMLFMT_CMD" ${yaml_args[@]+"${yaml_args[@]}"} ${YAMLFMT_ARGS[@]+"${YAMLFMT_ARGS[@]}"} "${yaml_files[@]}" || {
+  log "使用 ${TOOL_CMD[*]} 格式化 YAML（${#yaml_files[@]} 个文件）..."
+  "${TOOL_CMD[@]}" ${yaml_args[@]+"${yaml_args[@]}"} ${YAMLFMT_ARGS[@]+"${YAMLFMT_ARGS[@]}"} "${yaml_files[@]}" || {
     printf '❌ %s 格式化失败\n' "$YAMLFMT_CMD" >&2
     return 1
   }
-  log "YAML 格式化完成（${YAMLFMT_CMD}）。"
+  log "YAML 格式化完成（${TOOL_CMD[*]}）。"
 }
 
 fmt_markdown() {
-  if ! command -v "$MARKDOWNFMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$MARKDOWNFMT_CMD"; then
     skip "$MARKDOWNFMT_CMD" "$MARKDOWNFMT_INSTALL" "Markdown" || return 1
     return 0
   fi
@@ -268,19 +278,19 @@ fmt_markdown() {
     find_args+=(-not -path "$p")
   done
 
-  log "使用 $MARKDOWNFMT_CMD 格式化 Markdown..."
+  log "使用 ${TOOL_CMD[*]} 格式化 Markdown..."
   while IFS= read -r -d '' f; do
-    "$MARKDOWNFMT_CMD" ${MARKDOWNFMT_ARGS[@]+"${MARKDOWNFMT_ARGS[@]}"} "$f" || {
+    "${TOOL_CMD[@]}" ${MARKDOWNFMT_ARGS[@]+"${MARKDOWNFMT_ARGS[@]}"} "$f" || {
       printf '❌ %s 格式化失败: %s\n' "$MARKDOWNFMT_CMD" "$f" >&2
       return 1
     }
   done < <(find . -type f -name "$MARKDOWN_GLOB" ${find_args[@]+"${find_args[@]}"} -print0)
-  log "Markdown 格式化完成（${MARKDOWNFMT_CMD}）。"
+  log "Markdown 格式化完成（${TOOL_CMD[*]}）。"
 }
 
 fmt_shell() {
   targets_exist "Shell" ${SHELL_TARGETS[@]+"${SHELL_TARGETS[@]}"} || return 0
-  if ! command -v "$SHFMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$SHFMT_CMD"; then
     skip "$SHFMT_CMD" "$SHFMT_INSTALL" "Shell" || return 1
     return 0
   fi
@@ -311,22 +321,22 @@ fmt_shell() {
     return 0
   fi
 
-  log "使用 $SHFMT_CMD 格式化 Shell（${#shell_files[@]} 个文件）..."
-  "$SHFMT_CMD" ${SHFMT_ARGS[@]+"${SHFMT_ARGS[@]}"} ${shell_files[@]+"${shell_files[@]}"} || {
+  log "使用 ${TOOL_CMD[*]} 格式化 Shell（${#shell_files[@]} 个文件）..."
+  "${TOOL_CMD[@]}" ${SHFMT_ARGS[@]+"${SHFMT_ARGS[@]}"} ${shell_files[@]+"${shell_files[@]}"} || {
     printf '❌ %s 格式化失败\n' "$SHFMT_CMD" >&2
     return 1
   }
-  log "Shell 格式化完成（${SHFMT_CMD}）。"
+  log "Shell 格式化完成（${TOOL_CMD[*]}）。"
 }
 
 fmt_docker() {
   targets_exist "Dockerfile" ${DOCKER_DIRS[@]+"${DOCKER_DIRS[@]}"} || return 0
-  if ! command -v "$DOCKERFMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$DOCKERFMT_CMD"; then
     skip "$DOCKERFMT_CMD" "$DOCKERFMT_INSTALL" "Dockerfile" || return 1
     return 0
   fi
 
-  log "使用 $DOCKERFMT_CMD 格式化 Dockerfile..."
+  log "使用 ${TOOL_CMD[*]} 格式化 Dockerfile..."
   local dir
   for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
     [ -d "$dir" ] || {
@@ -334,17 +344,17 @@ fmt_docker() {
       continue
     }
     find "$dir" -type f -name "$DOCKER_GLOB" \
-      -exec "$DOCKERFMT_CMD" ${DOCKERFMT_ARGS[@]+"${DOCKERFMT_ARGS[@]}"} {} + || {
+      -exec "${TOOL_CMD[@]}" ${DOCKERFMT_ARGS[@]+"${DOCKERFMT_ARGS[@]}"} {} + || {
       printf '❌ %s 格式化失败\n' "$DOCKERFMT_CMD" >&2
       return 1
     }
   done
-  log "Dockerfile 格式化完成（${DOCKERFMT_CMD}）。"
+  log "Dockerfile 格式化完成（${TOOL_CMD[*]}）。"
 }
 
 fmt_json() {
   targets_exist "JSON" ${JSON_TARGETS[@]+"${JSON_TARGETS[@]}"} || return 0
-  if ! command -v "$JSONFMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$JSONFMT_CMD"; then
     skip "$JSONFMT_CMD" "$JSONFMT_INSTALL" "JSON" || return 1
     return 0
   fi
@@ -374,7 +384,7 @@ fmt_json() {
     return 0
   fi
 
-  log "使用 $JSONFMT_CMD 格式化 JSON..."
+  log "使用 ${TOOL_CMD[*]} 格式化 JSON..."
   for f in ${json_files[@]+"${json_files[@]}"}; do
     case "$f" in
       *.json5 | *.jsonc)
@@ -383,7 +393,7 @@ fmt_json() {
         ;;
     esac
     tmp="$(mktemp "${f}.XXXXXX")" || return 1
-    if ! "$JSONFMT_CMD" ${JSONFMT_ARGS[@]+"${JSONFMT_ARGS[@]}"} "$f" >"$tmp"; then
+    if ! "${TOOL_CMD[@]}" ${JSONFMT_ARGS[@]+"${JSONFMT_ARGS[@]}"} "$f" >"$tmp"; then
       printf '❌ %s 格式化失败: %s\n' "$JSONFMT_CMD" "$f" >&2
       rm -f "$tmp"
       return 1
@@ -400,18 +410,18 @@ fmt_json() {
     log "没有可格式化的 JSON 文件，跳过。"
     return 0
   fi
-  log "JSON 格式化完成（${JSONFMT_CMD}，${count} 个文件）。"
+  log "JSON 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
 }
 
 fmt_json5() {
   targets_exist "JSON5" ${JSON5_TARGETS[@]+"${JSON5_TARGETS[@]}"} || return 0
-  if ! command -v "$JSON5FMT_CMD" >/dev/null 2>&1; then
+  if ! tool_cmd "$JSON5FMT_CMD"; then
     skip "$JSON5FMT_CMD" "$JSON5FMT_INSTALL" "JSON5" || return 1
     return 0
   fi
 
   local f tmp count=0
-  log "使用 $JSON5FMT_CMD 格式化 JSON5..."
+  log "使用 ${TOOL_CMD[*]} 格式化 JSON5..."
   for f in ${FILTERED[@]+"${FILTERED[@]}"}; do
     if [ ! -f "$f" ]; then
       log "跳过非文件的 JSON5 目标: $f"
@@ -419,7 +429,7 @@ fmt_json5() {
     fi
     # jsonfmt 从 stdin 读、往 stdout 写；沿用 JSON 步骤的临时文件写回方式保权限。
     tmp="$(mktemp "${f}.XXXXXX")" || return 1
-    if ! "$JSON5FMT_CMD" ${JSON5FMT_ARGS[@]+"${JSON5FMT_ARGS[@]}"} <"$f" >"$tmp"; then
+    if ! "${TOOL_CMD[@]}" ${JSON5FMT_ARGS[@]+"${JSON5FMT_ARGS[@]}"} <"$f" >"$tmp"; then
       printf '❌ %s 格式化失败: %s\n' "$JSON5FMT_CMD" "$f" >&2
       rm -f "$tmp"
       return 1
@@ -435,12 +445,12 @@ fmt_json5() {
     log "没有可格式化的 JSON5 文件，跳过。"
     return 0
   fi
-  log "JSON5 格式化完成（${JSON5FMT_CMD}，${count} 个文件）。"
+  log "JSON5 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
 }
 
 fmt_sql() {
   targets_exist "SQL" ${SQL_TARGETS[@]+"${SQL_TARGETS[@]}"} || return 0
-  if ! command -v "${SQLFMT_CMD}" >/dev/null 2>&1; then
+  if ! tool_cmd "${SQLFMT_CMD}"; then
     skip "${SQLFMT_CMD}" "${SQLFMT_INSTALL}" "SQL" || return 1
     return 0
   fi
@@ -451,14 +461,14 @@ fmt_sql() {
     find_args+=(-not -path "$p")
   done
 
-  log "使用 ${SQLFMT_CMD} 格式化 SQL..."
+  log "使用 ${TOOL_CMD[*]} 格式化 SQL..."
   for dir in ${FILTERED[@]+"${FILTERED[@]}"}; do
     [ -d "$dir" ] || {
       log "跳过非目录的 SQL 目标: ${dir}"
       continue
     }
     while IFS= read -r -d '' f; do
-      "${SQLFMT_CMD}" ${SQLFMT_ARGS[@]+"${SQLFMT_ARGS[@]}"} "$f" || {
+      "${TOOL_CMD[@]}" ${SQLFMT_ARGS[@]+"${SQLFMT_ARGS[@]}"} "$f" || {
         printf '❌ %s 格式化失败: %s\n' "${SQLFMT_CMD}" "$f" >&2
         return 1
       }
@@ -468,7 +478,7 @@ fmt_sql() {
   if [ "$count" -eq 0 ]; then
     log "没有可格式化的 SQL 文件，跳过。"
   fi
-  log "SQL 格式化完成（${SQLFMT_CMD}，${count} 个文件）。"
+  log "SQL 格式化完成（${TOOL_CMD[*]}，${count} 个文件）。"
 }
 
 main() {

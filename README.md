@@ -215,6 +215,8 @@ FORMAT_STRICT=1 make format # 工具缺失时直接失败（默认只打印安�
 
 涉及工具：`yamlfmt`、`gojq`、`sql-formatter`、`markdownfmt`、`shfmt`、`dockerfmt`。脚本不会自动安装工具，缺失时会打印对应的 `go install` 命令。格式化目标路径和参数集中在 `scripts/format.sh` 顶部的「可自定义配置区」，移植到其他项目时只需修改这一段。
 
+工具解析按三段式进行：仓库有 `go.mod` 且该工具已用 `tool` 指令声明时，优先用 `go tool <工具名>`（版本随 `go.mod` 锁定，不依赖 PATH）；否则回退到 PATH 里的同名命令；两者都不可用才跳过（`FORMAT_STRICT=1` 时改为失败）。用 `go get -tool github.com/google/yamlfmt/cmd/yamlfmt@latest` 这类命令即可把工具声明进 `go.mod`，之后无需再单独安装。
+
 ## 脚本压缩
 
 `make minify-shell` 把 `scripts/` 下的 shell 脚本生成紧凑副本，产物在 `dist/minify/`（已加入 `.gitignore`），原文件不动：
