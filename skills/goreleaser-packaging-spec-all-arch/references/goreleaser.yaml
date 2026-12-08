@@ -1,0 +1,160 @@
+# GoReleaser 打包配置示例（全架构：linux + darwin + windows）。
+#
+# 适配方式：
+#   1. 把 <APP> 替换成项目主程序名。
+#   2. 按项目改 main 路径与 ldflags 里的包路径（示例用 example.com/<APP>）。
+#   3. 归档版本只从 Makefile 的 RAW_VERSION 取；deb / apk 从 LINUX_DEB_VERSION /
+#      LINUX_APK_VERSION 取，不在这里做替换。
+#   4. 每个 OS 单独一个 builds 条目，goarch 列各自支持的全部架构；不能用一个 goarch
+#      列表跑所有 goos（darwin / windows 没有 Linux 那些架构）。
+#   5. 需要 rpm / pkg.tar.zst 时，在 nfpms 的 formats 里追加对应格式即可（示例开了 deb / apk）。
+#   6. windows 安装器与更新程序由外部流程按 spec §4.2 / §4.3 的命名另行接入，本文件不产出。
+
+version: 2
+
+project_name: <APP>
+
+# 快照版本固定成干净的 semver，避免异常 tag 带斜杠污染产物名。
+snapshot:
+  version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
+
+# 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物
+# （各 OS 归档 + Linux deb / apk）。
+checksum:
+  name_template: SHA256SUMS
+  ids:
+    - <APP>-archive-linux
+    - <APP>-archive-darwin
+    - <APP>-archive-windows
+    - <APP>-linux
+
+builds:
+  # Linux：Go 1.27 支持的全部 13 个 GOARCH（spec §2.1）。
+  - id: <APP>-linux
+    main: ./cmd/<APP>
+    binary: <APP>
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - '386'
+      - amd64
+      - arm
+      - arm64
+      - loong64
+      - mips
+      - mipsle
+      - mips64
+      - mips64le
+      - ppc64
+      - ppc64le
+      - riscv64
+      - s390x
+    # ABI 变体各取一个值：多取值会让同一 GOARCH 产出同名文件，除非改文件名模板。
+    goarm:
+      - '7'
+    gomips:
+      - hardfloat
+    goamd64:
+      - v1
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+
+  # darwin：只支持 amd64 / arm64。
+  - id: <APP>-darwin
+    main: ./cmd/<APP>
+    binary: <APP>
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+
+  # windows：Go 1.27 支持 386 / amd64 / arm64（无 32 位 arm）。
+  - id: <APP>-windows
+    main: ./cmd/<APP>
+    binary: <APP>
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - '386'
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+
+# 归档命名（spec §4）：RawVersion 保留连字符，这里不做任何替换。
+archives:
+  - id: <APP>-archive-linux
+    ids:
+      - <APP>-linux
+    formats:
+      - tar.gz
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-{{ .Arch }}'
+
+  # darwin 默认是 tar.gz，规范要求 zip，故显式指定 formats。
+  - id: <APP>-archive-darwin
+    ids:
+      - <APP>-darwin
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}'
+
+  - id: <APP>-archive-windows
+    ids:
+      - <APP>-windows
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}'
+
+nfpms:
+  - id: <APP>-linux
+    package_name: <APP>
+    vendor: example
+    homepage: https://example.com/<APP>
+    maintainer: Your Name <you@example.com>
+    description: |
+      <APP> packaged by GoReleaser.
+    license: MIT
+    section: default
+    priority: optional
+    # 命名：deb 用 DebVersion，apk 用 ApkVersion（spec §4.1）。模板里写的是 Makefile 的
+    # GORELEASER_ENV 注入后的环境变量名（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
+    # 注意是 LINUX_DEB_VERSION，不是 GORELEASER_LINUX_DEB_VERSION；写错会在渲染时报 map has no entry for key。
+    file_name_template: '<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
+    overrides:
+      apk:
+        file_name_template: '<APP>-{{ .Env.LINUX_APK_VERSION }}-linux-{{ .Arch }}'
+    ids:
+      - <APP>-linux
+    formats:
+      - deb
+      - apk
+    bindir: /usr/bin
+    release: '1'
+    scripts:
+      postinstall: scripts/postinstall.sh
+      preremove: scripts/preremove.sh
+
+# Release 由现有流水线创建，这里只产出 dist/ 下的构建产物。
+release:
+  disable: true

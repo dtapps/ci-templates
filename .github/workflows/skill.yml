@@ -20,7 +20,7 @@ permissions:
 # 仓库差异区：新增 skill 目录时只改这一段
 env:
   SKILL_DIRS: >-
-    skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
+    skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-all-arch skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
     skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch skills/goreleaser-packaging-spec-linux-all-arch-with-ipk
     skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
 
