@@ -21,7 +21,7 @@ permissions:
 env:
   SKILL_DIRS: >-
     skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
-    skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
+    skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
 
 jobs:
   # 解析版本；下游一律消费这里的 outputs，不再各自重复解析。
