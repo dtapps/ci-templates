@@ -165,7 +165,8 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 
 - 上面整段（含 `VERSION`）都要复制。`VERSION` 支持外部传入（`VERSION=v1.2.3 make ...`），流水线在 tag 创建前就靠它构建；未传入时回退 `git describe`。
 - 以命令前缀方式传递：`$(GORELEASER_ENV) goreleaser release ...`，不要 `export`，避免污染 make 的全局环境。
-- GoReleaser 的文件名模板只做拼接：`<APP>-{{ .Env.GORELEASER_LINUX_DEB_VERSION }}-linux-{{ .Arch }}`（`.Env` 自 GoReleaser v2.3 起可用）；apk 在 `overrides.apk` 里用 `GORELEASER_LINUX_APK_VERSION` 另给一条，格式差异只能落在这一层。
+- GoReleaser 的文件名模板只做拼接：`<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}`（`.Env` 自 GoReleaser v2.3 起可用）；apk 在 `overrides.apk` 里用 `LINUX_APK_VERSION` 另给一条，格式差异只能落在这一层。
+- `.Env` 取的是**环境变量名**，不是 make 变量名：`GORELEASER_LINUX_DEB_VERSION` 经 `GORELEASER_ENV` 注入后叫 `LINUX_DEB_VERSION`，模板里必须写后者，写错会在渲染时报 `map has no entry for key`。
 - 打包脚本读取同名环境变量（如 `LINUX_FPK_VERSION`）；变量缺失时按 §3.3 兜底，不得另立规则。
 - 示例已在 `nfpms.formats` 里开启 deb / apk（`formats: [deb, apk]`），两者共用同一个 `nfpms` 条目，但 `file_name_template` 由 apk 的 `overrides` 覆盖；apk 的包内 pkgver 由 nfpm 生成。
 - 客户端按 tag 现拼下载文件名时，结果必须与 §3.3 的「文件名」列逐字一致，否则下载 404。
