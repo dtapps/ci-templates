@@ -381,6 +381,59 @@
           echo "公告 Issue: #${ANNOUNCEMENT_ISSUE_NUMBER:-}（${ANNOUNCEMENT_ISSUE_ACTION:-}），评论：${ANNOUNCEMENT_COMMENT_STATUS:-}"
         fi
 
+    # 把发布内容（package.json files 白名单：scripts + dist，加 npm 强制收录的
+    # package.json / README.md / LICENSE）打包，文件名用项目名 + 版本号。
+    - name: 打包项目
+      if: |
+        [ "$VERSION_EXISTS" != "true" ]
+      allowFailure: true
+      script: |
+        set -eu
+        if [ -z "${VERSION:-}" ]; then
+          echo "版本号为空，跳过打包"
+          exit 0
+        fi
+        base="ci-templates-${VERSION}"
+        present=""
+        for f in package.json README.md LICENSE scripts dist; do
+          [ -e "$f" ] && present="$present $f"
+        done
+        if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+          tar -czf "${base}.tar.gz" $present
+        else
+          echo "未找到 tar/gzip，跳过 .tar.gz"
+        fi
+        if command -v zip >/dev/null 2>&1; then
+          zip -qr "${base}.zip" $present
+        else
+          echo "未找到 zip，跳过 .zip"
+        fi
+
+    # 插件上传不支持覆盖同名附件，先删再传；首次发布无匹配附件时允许失败。
+    - name: 删除同名旧附件
+      if: |
+        [ "$VERSION_EXISTS" != "true" ]
+      image: cnbcool/attachments:latest
+      allowFailure: true
+      settings:
+        type: DELETE
+        tag: $TAG
+        attachments:
+          - './ci-templates-${VERSION}.tar.gz'
+          - './ci-templates-${VERSION}.zip'
+
+    - name: 上传压缩包到 Release
+      if: |
+        [ "$VERSION_EXISTS" != "true" ]
+      image: cnbcool/attachments:latest
+      allowFailure: true
+      settings:
+        type: UPLOAD
+        tag: $TAG
+        attachments:
+          - './ci-templates-${VERSION}.tar.gz'
+          - './ci-templates-${VERSION}.zip'
+
 main:
   # 手动执行：version 由 .cnb/web_trigger.yml 的 inputs 表单注入。
   web_trigger_publish:

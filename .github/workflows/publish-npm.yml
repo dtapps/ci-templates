@@ -344,3 +344,44 @@ jobs:
             exit 0
           fi
           exit "$rc"
+
+      # 文件名用项目名 + npm + 版本号，与另外两个源区分开。
+      # 工具缺失只告警；打包和上传失败都不让发布工作流异常。
+      - name: 打包 npm 项目
+        if: needs.version-gate.outputs.exists != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.version-gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            echo "::warning::版本号为空，跳过打包"
+            exit 0
+          fi
+          base="ci-templates-npm-${VERSION}"
+          present=()
+          for f in package.json README.md LICENSE scripts dist; do
+            [ -e "$f" ] && present+=("$f")
+          done
+          if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+            tar -czf "${base}.tar.gz" "${present[@]}"
+          else
+            echo "::warning::未找到 tar/gzip，跳过 .tar.gz"
+          fi
+          if command -v zip >/dev/null 2>&1; then
+            zip -qr "${base}.zip" "${present[@]}"
+          else
+            echo "::warning::未找到 zip，跳过 .zip"
+          fi
+      - name: 上传 npm 压缩包
+        if: needs.version-gate.outputs.exists != 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-templates-npm-${{ needs.version-gate.outputs.version }}
+          path: |
+            ci-templates-npm-*.tar.gz
+            ci-templates-npm-*.zip
+          overwrite: true
+          if-no-files-found: warn

@@ -316,6 +316,48 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # 把发布内容（package.json files 白名单：scripts + dist，加 npm 强制收录的
+      # package.json / README.md / LICENSE）打包成 .tar.gz 和 .zip，文件名用项目名 + 版本号。
+      # 工具缺失只告警；打包和上传失败都不让发布工作流异常。
+      - name: 打包项目
+        if: needs.version-gate.outputs.exists != 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          VERSION: ${{ needs.version-gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            echo "::warning::版本号为空，跳过打包"
+            exit 0
+          fi
+          base="ci-templates-${VERSION}"
+          present=()
+          for f in package.json README.md LICENSE scripts dist; do
+            [ -e "$f" ] && present+=("$f")
+          done
+          if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+            tar -czf "${base}.tar.gz" "${present[@]}"
+          else
+            echo "::warning::未找到 tar/gzip，跳过 .tar.gz"
+          fi
+          if command -v zip >/dev/null 2>&1; then
+            zip -qr "${base}.zip" "${present[@]}"
+          else
+            echo "::warning::未找到 zip，跳过 .zip"
+          fi
+      - name: 上传压缩包
+        if: needs.version-gate.outputs.exists != 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-templates-${{ needs.version-gate.outputs.version }}
+          path: |
+            ci-templates-*.tar.gz
+            ci-templates-*.zip
+          overwrite: true
+          if-no-files-found: warn
+
       # Release 已成功后再发布 npm；前面任一步失败都不会动制品库。
       - name: 发布到 GitHub Packages
         if: needs.version-gate.outputs.exists != 'true'
