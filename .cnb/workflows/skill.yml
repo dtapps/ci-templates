@@ -142,7 +142,8 @@
       # 仓库差异区：新增 skill 目录时在这里追加
       SKILL_DIRS: >-
         skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
-        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
+        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch skills/goreleaser-packaging-spec-non-linux
+        skills/goreleaser-packaging-spec-openwrt
       SKILLHUB_HOST: https://api.skillhub.cn
       # 登录态写进工作区，跨 stage 复用；不能用数据卷盖 /root/.skillhub，会遮住镜像里的 CLI 本体
       SKILLHUB_CONFIG_PATH: /workspace/.ci-cli/skillhub.json
@@ -234,7 +235,8 @@
       # 仓库差异区：新增 skill 目录时在这里追加
       SKILL_DIRS: >-
         skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
-        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
+        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch skills/goreleaser-packaging-spec-non-linux
+        skills/goreleaser-packaging-spec-openwrt
       CLAWHUB_DISABLE_TELEMETRY: '1'
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
@@ -356,7 +358,8 @@
       # 仓库差异区：新增 skill 目录时在这里追加
       SKILL_DIRS: >-
         skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
-        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
+        skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch skills/goreleaser-packaging-spec-non-linux
+        skills/goreleaser-packaging-spec-openwrt
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
       SECURE_SKILLS_CONFIG_PATH: /workspace/.ci-cli/secure-skills.json
