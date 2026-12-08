@@ -446,5 +446,85 @@
             }
           done < "${SKILLS_TABLE}"
 
+  # 把每个 Skill 打成 .tar.gz / .zip，用官方 attachments 插件上传到对应 Release。
+  # Release 不存在时跳过；插件上传不支持覆盖，先按版本号删掉同名旧附件再传。
+  - name: 上传 Skill 压缩包到 Release
+    runner:
+      tags: cnb:arch:amd64
+    docker:
+      image: docker.cnb.cool/dtapp/node/skill:26.14.0
+    stages:
+      - *await_version_gate
+      # 检查出错只标记跳过，不让工作流异常
+      - name: 检查 Release 是否存在
+        allowFailure: true
+        script: |
+          set -eu
+          if [ -z "${INTERIOR_VERSION:-}" ] || [ -z "${INTERIOR_VERSION_NUMBER:-}" ]; then
+            echo "版本号为空，跳过 Skill 压缩包上传"
+            echo "##[set-output RELEASE_EXISTS=false]"
+            exit 0
+          fi
+          api="${CNB_API_ENDPOINT:-https://api.cnb.cool}"
+          code="$(curl -sS -o release.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${CNB_TOKEN}" \
+            -H "Accept: application/vnd.cnb.api+json" \
+            "${api}/${CNB_REPO_SLUG}/-/releases/tags/${INTERIOR_VERSION}" || true)"
+          if [ "$code" != "200" ]; then
+            echo "Release ${INTERIOR_VERSION} 不存在（HTTP ${code}），跳过 Skill 压缩包上传"
+            echo "##[set-output RELEASE_EXISTS=false]"
+            exit 0
+          fi
+          echo "##[set-output RELEASE_EXISTS=true]"
+        exports:
+          RELEASE_EXISTS: RELEASE_EXISTS
+      - name: 打包 Skill
+        if: |
+          [ "$RELEASE_EXISTS" = "true" ]
+        script: |
+          set -eu
+          # 自动发现所有带 SKILL.md 的目录，新增 Skill 变体无需再登记清单
+          archive_dir="$(pwd)/.ci-skill-archives"
+          mkdir -p "$archive_dir"
+          for skill_file in skills/*/SKILL.md; do
+            [ -f "$skill_file" ] || continue
+            skill_dir="$(dirname "$skill_file")"
+            skill_name="$(basename "$skill_dir")"
+            parent="$(dirname "$skill_dir")"
+            base="${archive_dir}/${skill_name}-${INTERIOR_VERSION_NUMBER}"
+            if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+              tar -czf "${base}.tar.gz" -C "$parent" "$skill_name"
+            else
+              echo "未找到 tar/gzip，跳过 ${skill_name} 的 .tar.gz"
+            fi
+            if command -v zip >/dev/null 2>&1; then
+              (cd "$parent" && zip -qr "${base}.zip" "$skill_name")
+            else
+              echo "未找到 zip，跳过 ${skill_name} 的 .zip"
+            fi
+          done
+      # 插件 DELETE 在没有匹配附件时会报错，首次发布允许失败
+      - name: 删除同名旧附件
+        if: |
+          [ "$RELEASE_EXISTS" = "true" ]
+        image: cnbcool/attachments:latest
+        allowFailure: true
+        settings:
+          type: DELETE
+          tag: ${INTERIOR_VERSION}
+          attachments:
+            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.tar.gz'
+            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.zip'
+      - name: 上传压缩包到 Release
+        if: |
+          [ "$RELEASE_EXISTS" = "true" ]
+        image: cnbcool/attachments:latest
+        settings:
+          type: UPLOAD
+          tag: ${INTERIOR_VERSION}
+          attachments:
+            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.tar.gz'
+            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.zip'
+
 '**':
   web_trigger_release_skill: *trigger_release_skill

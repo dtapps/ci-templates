@@ -53,6 +53,68 @@ jobs:
           default_nightly: true
           fetch_tags: false
 
+  # 把每个 Skill 打成 .tar.gz / .zip，用官方 actions/upload-artifact 上传。
+  release-assets:
+    name: 上传 Skill 压缩包
+    runs-on: ubuntu-26.04
+    container: ghcr.io/dtapps/node/skill:26.14.0
+    needs: version-gate
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+    steps:
+      # 版本号为空时只标记跳过；检查本身出错也不让工作流异常
+      - name: 检查版本号
+        id: version
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ] || [ -z "$VERSION" ]; then
+            echo "::warning::版本号为空（tag=${TAG}，version=${VERSION}），跳过 Skill 压缩包上传"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 检出代码
+        if: steps.version.outputs.exists == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs['version-gate'].outputs.tag }}
+      - name: 打包 Skill
+        if: steps.version.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          # 自动发现所有带 SKILL.md 的目录，新增 Skill 变体无需再登记清单
+          archive_dir="$(pwd)/dist/skills"
+          mkdir -p "$archive_dir"
+          for skill_file in skills/*/SKILL.md; do
+            [ -f "$skill_file" ] || continue
+            skill_dir="$(dirname "$skill_file")"
+            skill_name="$(basename "$skill_dir")"
+            parent="$(dirname "$skill_dir")"
+            base="${archive_dir}/${skill_name}-${VERSION}"
+            if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+              tar -czf "${base}.tar.gz" -C "$parent" "$skill_name"
+            else
+              echo "::warning::未找到 tar/gzip，跳过 ${skill_name} 的 .tar.gz"
+            fi
+            if command -v zip >/dev/null 2>&1; then
+              (cd "$parent" && zip -qr "${base}.zip" "$skill_name")
+            else
+              echo "::warning::未找到 zip，跳过 ${skill_name} 的 .zip"
+            fi
+          done
+      - name: 上传压缩包（同名覆盖）
+        if: steps.version.outputs.exists == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs['version-gate'].outputs.version }}
+          path: |
+            dist/skills/*.tar.gz
+            dist/skills/*.zip
+          overwrite: true
+          if-no-files-found: warn
+
   # 三个发布平台的 Token 合并成一次检查，供下游 job 用 if 跳过。
   publish-config:
     name: 检查发布平台 Token
