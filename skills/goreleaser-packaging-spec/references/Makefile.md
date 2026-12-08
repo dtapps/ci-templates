@@ -29,21 +29,23 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 
 # 各格式的包版本，规则集中写在这里，下游直接用变量：
 #   deb / rpm   ：- 换成 .。1.2.3-rc.1 → 1.2.3.rc.1
+#   apk         ：预发布后缀必须带数字，_rc1 / _beta1 / _alpha1；nightly 落成 _pre + 日期
 #   pkg.tar.zst ：pkgver 不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1
 # 时间戳版（v20260101123456）没有连字符，不会被上面规则改写，各格式原样透传。
 GORELEASER_LINUX_DEB_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E 's/-/./g')
 GORELEASER_LINUX_RPM_VERSION = $(GORELEASER_LINUX_DEB_VERSION)
+GORELEASER_LINUX_APK_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-nightly\.([0-9]+)$$/_pre\1/' -e 's/-(alpha|beta|rc)\.([0-9]+)$$/_\1\2/')
 GORELEASER_LINUX_PACMAN_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-([A-Za-z]+)\.([0-9]+)$$/\1\2/' -e 's/-([A-Za-z]+)$$/\1/')
 
 # ===== 扩展点：新增包格式 =====
 # 照 deb 的写法补一个 GORELEASER_LINUX_<FORMAT>_VERSION，规则按该格式的文件名要求写
 # （§3.2/§3.3），再把它加进下面的 GORELEASER_ENV，并在 .goreleaser.yaml 的 formats 里启用。
-# 例：apk 不允许 -，可复用 pkg.tar.zst 的粘连规则：
-#   GORELEASER_LINUX_APK_VERSION = $(GORELEASER_LINUX_PACMAN_VERSION)
+# 例：apk 的预发布后缀必须带数字（_rc1），nightly 用 _pre + 日期：
+#   GORELEASER_LINUX_APK_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-nightly\.([0-9]+)$$/_pre\1/' -e 's/-(alpha|beta|rc)\.([0-9]+)$$/_\1\2/')
 #   然后在 GORELEASER_ENV 末尾追加 LINUX_APK_VERSION='$(GORELEASER_LINUX_APK_VERSION)'
 
 # 传给 goreleaser 及其 before hook 的版本变量。
-GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' LINUX_DEB_VERSION='$(GORELEASER_LINUX_DEB_VERSION)' LINUX_RPM_VERSION='$(GORELEASER_LINUX_RPM_VERSION)' LINUX_PACMAN_VERSION='$(GORELEASER_LINUX_PACMAN_VERSION)'
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' LINUX_DEB_VERSION='$(GORELEASER_LINUX_DEB_VERSION)' LINUX_RPM_VERSION='$(GORELEASER_LINUX_RPM_VERSION)' LINUX_APK_VERSION='$(GORELEASER_LINUX_APK_VERSION)' LINUX_PACMAN_VERSION='$(GORELEASER_LINUX_PACMAN_VERSION)'
 
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。

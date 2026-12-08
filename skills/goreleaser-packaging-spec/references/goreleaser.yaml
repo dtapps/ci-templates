@@ -3,8 +3,8 @@
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 按项目改 main 路径与 ldflags 里的包路径（示例用 example.com/<APP>）。
-#   3. deb 的文件名版本只从 Makefile 的 GORELEASER_LINUX_DEB_VERSION 取，不在这里做替换。
-#   4. 需要 rpm / pkg.tar.zst 时，在 nfpms 的 formats 里追加对应格式即可（示例只开 deb）。
+#   3. deb / apk 的文件名版本只从 Makefile 的 GORELEASER_LINUX_DEB_VERSION / GORELEASER_LINUX_APK_VERSION 取，不在这里做替换。
+#   4. 需要 rpm / pkg.tar.zst 时，在 nfpms 的 formats 里追加对应格式即可（示例开了 deb / apk）。
 
 version: 2
 
@@ -14,11 +14,11 @@ project_name: <APP>
 snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
-# 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物（deb）。
+# 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物（deb / apk）。
 checksum:
   name_template: SHA256SUMS
   ids:
-    - <APP>-deb
+    - <APP>-linux
 
 builds:
   - id: <APP>
@@ -39,7 +39,7 @@ builds:
       - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
 
 nfpms:
-  - id: <APP>-deb
+  - id: <APP>-linux
     package_name: <APP>
     vendor: example
     homepage: https://example.com/<APP>
@@ -49,13 +49,17 @@ nfpms:
     license: MIT
     section: default
     priority: optional
-    # 命名：<APP>-<DebVersion>-linux-<arch>（spec §4.1）。版本串只从 Makefile 的
-    # GORELEASER_LINUX_DEB_VERSION 取（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
+    # 命名：deb 用 DebVersion，apk 用 ApkVersion（spec §4.1）。两个版本串都只从 Makefile 的
+    # GORELEASER_LINUX_*_VERSION 取（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
     file_name_template: '<APP>-{{ .Env.GORELEASER_LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
+    overrides:
+      apk:
+        file_name_template: '<APP>-{{ .Env.GORELEASER_LINUX_APK_VERSION }}-linux-{{ .Arch }}'
     ids:
       - <APP>
     formats:
       - deb
+      - apk
     bindir: /usr/bin
     release: '1'
     scripts:
