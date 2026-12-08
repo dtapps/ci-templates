@@ -1,8 +1,24 @@
 # 发版流水线：版本门禁 + 把仓库内的 Skill 发布到各平台。
 # 无需任何仓库级配置，发布的 Skill 目录见各 job 的 SKILL_DIRS。
 #
+# 结构对齐 GitHub 的 workflows/skill.yml：
+#   版本门禁                  ≈ version-gate
+#   检查发布平台 Token        ≈ publish-config（判空 → 三个布尔值，不中断流水线）
+#   发布 SkillHub/ClawHub/360 ≈ 三个发布 job（按 if 决定是否执行）
+#
+# 判断只发生在「检查发布平台 Token」这一步，发布 job 里没有任何判空脚本，
+# 只用声明式 if 引用它导出的布尔值，等价 GitHub 的 job 级 if。
+#
+# exports 的方向是「左侧 = set-output / resolve data 的 key，右侧 = 环境变量名」，
+# 所以三处（检查 Token 导出 → resolve data → await 导入）统一用同名 key，
+# 否则 resolve 拿到的就是空值，下游 if 恒为假。
+#
 # release-version 的输出字段统一在这里透传：门禁 resolve 的 data key 与下游
 # cnb:await 的 exports key 完全一致，避免跨 job 时漏接。
+#
+# 发布 job 内部按「验证 CLI → 同步版本 → 登录 → 预检 → 发布」拆成独立 stage；
+# 镜像在 pipeline 级用 docker.image 指定一次，所有 stage 继承；
+# CLI 登录态写在 $HOME，指到工作区保证后续 stage 复用。
 .version_gate_exports: &version_gate_exports
   tag: INTERIOR_VERSION
   version: INTERIOR_VERSION_NUMBER
@@ -48,8 +64,64 @@
     key: release-version-gate
   exports: *version_gate_exports
 
+# 三个平台 Token 的判空结果，等价于 GitHub publish-config 的 outputs
+.publish_config_exports: &publish_config_exports
+  SKILLHUB_ENABLED: SKILLHUB_ENABLED
+  CLAWHUB_ENABLED: CLAWHUB_ENABLED
+  SECURE_SKILLS_ENABLED: SECURE_SKILLS_ENABLED
+
+.await_publish_config: &await_publish_config
+  name: 等待发布配置
+  type: cnb:await
+  options:
+    key: release-skill-publish-config
+  exports: *publish_config_exports
+
 .trigger_release_skill: &trigger_release_skill
   - *release_version_gate
+
+  # 先检查发布平台 Token，再发布：只判空得到布尔值，三个发布 job 靠它决定跑不跑
+  - name: 检查发布平台 Token
+    runner:
+      tags: cnb:arch:amd64
+    imports:
+      - https://cnb.cool/dtapp/envs/-/blob/main/skillhub.yml
+      - https://cnb.cool/dtapp/envs/-/blob/main/clawhub.yml
+      - https://cnb.cool/dtapp/envs/-/blob/main/360.skillhub.yml
+    stages:
+      - *await_version_gate
+      - name: 检查 Token
+        script: |
+          set -eu
+          if [ -n "${SKILLHUB_TOKEN:-}" ]; then
+            echo "##[set-output SKILLHUB_ENABLED=true]"
+          else
+            echo "未配置 SKILLHUB_TOKEN，跳过 SkillHub 发布"
+            echo "##[set-output SKILLHUB_ENABLED=false]"
+          fi
+
+          if [ -n "${CLAWHUB_TOKEN:-}" ]; then
+            echo "##[set-output CLAWHUB_ENABLED=true]"
+          else
+            echo "未配置 CLAWHUB_TOKEN，跳过 ClawHub 发布"
+            echo "##[set-output CLAWHUB_ENABLED=false]"
+          fi
+
+          if [ -n "${SECURE_SKILLS_TOKEN:-}" ]; then
+            echo "##[set-output SECURE_SKILLS_ENABLED=true]"
+          else
+            echo "未配置 SECURE_SKILLS_TOKEN，跳过 360 Secure SkillHub 发布"
+            echo "##[set-output SECURE_SKILLS_ENABLED=false]"
+          fi
+        exports: *publish_config_exports
+      - name: 通知发布配置
+        type: cnb:resolve
+        options:
+          key: release-skill-publish-config
+          data:
+            SKILLHUB_ENABLED: ${SKILLHUB_ENABLED}
+            CLAWHUB_ENABLED: ${CLAWHUB_ENABLED}
+            SECURE_SKILLS_ENABLED: ${SECURE_SKILLS_ENABLED}
 
   - name: 检查插件元数据
     stages:
@@ -64,167 +136,312 @@
   - name: 发布 SkillHub Skill
     runner:
       tags: cnb:arch:amd64
+    docker:
+      image: docker.cnb.cool/dtapp/node/skill:26.14.0
     env:
-      SKILL_DIRS: skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk
+      # 仓库差异区：新增 skill 目录时在这里追加
+      SKILL_DIRS: >-
+        skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
+        skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
       SKILLHUB_HOST: https://api.skillhub.cn
+      # 登录态写进工作区，跨 stage 复用；不能用数据卷盖 /root/.skillhub，会遮住镜像里的 CLI 本体
+      SKILLHUB_CONFIG_PATH: /workspace/.ci-cli/skillhub.json
+    imports:
+      - https://cnb.cool/dtapp/envs/-/blob/main/skillhub.yml
     stages:
       - *await_version_gate
-      - name: 安装并发布 SkillHub Skill
-        image: python:3.12
+      - *await_publish_config
+
+      # 判断在「检查发布平台 Token」里做完了，这里只按布尔值决定 stage 跑不跑
+      - name: 验证 SkillHub CLI
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
         allowFailure: true
-        timeout: 10m
-        imports:
-          - https://cnb.cool/dtapp/envs/-/blob/main/skillhub.yml
         script: |
           set -eu
-
-          if [ -z "${SKILLHUB_TOKEN:-}" ]; then
-            echo "::warning::未配置 SKILLHUB_TOKEN，跳过 SkillHub 发布"
-            exit 0
-          fi
-
-          curl -fsSL https://skillhub.cn/install/install.sh | bash -s -- --cli-only
-          export PATH="$HOME/.local/bin:$PATH"
           skillhub --version
-          skillhub login --key "${SKILLHUB_TOKEN}" --host "${SKILLHUB_HOST}"
-          skillhub auth whoami
+          skillhub --help
 
-          # 版本直接用 release-version 的 version 输出（已去掉 v / V 前缀），逐个 Skill 同步后发布。
+      # 版本直接用 release-version 的 version 输出（已去掉 v / V 前缀），逐个 Skill 同步。
+      - name: 同步 Skill 版本
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
           skill_version="${INTERIOR_VERSION_NUMBER}"
           for skill_dir in ${SKILL_DIRS}; do
             skill_file="${skill_dir}/SKILL.md"
             if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ]; then
-              echo "::error::${skill_file} 必须且只能包含一个 frontmatter version 字段"
+              echo "错误：${skill_file} 必须且只能包含一个 frontmatter version 字段"
               exit 1
             fi
             sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
             rm -f "${skill_file}.bak"
             if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "::error::${skill_file} 同步 Skill 版本失败"
+              echo "错误：${skill_file} 同步 Skill 版本失败"
               exit 1
             fi
+          done
 
+      - name: 登录 SkillHub
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          skillhub login --key "${SKILLHUB_TOKEN}" --host "${SKILLHUB_HOST}"
+          skillhub auth whoami
+
+      - name: 预检 Skill
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          for skill_dir in ${SKILL_DIRS}; do
             skillhub publish "${skill_dir}" --dry-run
-            skillhub publish "${skill_dir}" --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+          done
+
+      - name: 发布 Skill
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          # 连续发布会被限流（发布频率过高），逐个之间留间隔；失败时隔一段再重试一次
+          interval="${PUBLISH_INTERVAL:-15}"
+          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
+          publish_one() {
+            skillhub publish "$1" --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+          }
+          first=1
+          for skill_dir in ${SKILL_DIRS}; do
+            if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
+            publish_one "${skill_dir}" || {
+              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
+              sleep "${retry_wait}"
+              publish_one "${skill_dir}"
+            }
           done
 
   - name: 发布 ClawHub Skill
     runner:
       tags: cnb:arch:amd64
+    docker:
+      image: docker.cnb.cool/dtapp/node/skill:26.14.0
     env:
-      SKILL_DIRS: skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk
+      # 仓库差异区：新增 skill 目录时在这里追加
+      SKILL_DIRS: >-
+        skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
+        skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
       CLAWHUB_DISABLE_TELEMETRY: '1'
+      SKILLS_TABLE: .cnb-skills.tsv
+      # 登录态写进工作区，跨 stage 复用
+      CLAWHUB_CONFIG_PATH: /workspace/.ci-cli/clawhub.json
+    imports:
+      - https://cnb.cool/dtapp/envs/-/blob/main/clawhub.yml
     stages:
       - *await_version_gate
-      - name: 安装并发布 ClawHub Skill
-        image: node:24
+      - *await_publish_config
+
+      - name: 验证 ClawHub CLI
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ]
         allowFailure: true
-        timeout: 10m
-        imports:
-          - https://cnb.cool/dtapp/envs/-/blob/main/clawhub.yml
         script: |
           set -eu
-
-          if [ -z "${CLAWHUB_TOKEN:-}" ]; then
-            echo "::warning::未配置 CLAWHUB_TOKEN，跳过 ClawHub 发布"
-            exit 0
-          fi
-
-          npm i -g clawhub
           clawhub --help
-          clawhub login --token "${CLAWHUB_TOKEN}"
-          clawhub whoami
 
-          # 每个 Skill 的 slug / displayName 各自不同，必须逐个从自己的 SKILL.md 读取。
+      # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
+      - name: 同步 Skill 版本
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
           skill_version="${INTERIOR_VERSION_NUMBER}"
+          : > "${SKILLS_TABLE}"
           for skill_dir in ${SKILL_DIRS}; do
             skill_file="${skill_dir}/SKILL.md"
             if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
-              echo "::error::${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "错误：${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "${skill_slug}" ] || [ -z "${skill_name}" ]; then
-              echo "::error::无法从 ${skill_file} 提取 slug 或 displayName"
+              echo "错误：无法从 ${skill_file} 提取 slug 或 displayName"
               exit 1
             fi
             sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
             rm -f "${skill_file}.bak"
             if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "::error::${skill_file} 同步 Skill 版本失败"
+              echo "错误：${skill_file} 同步 Skill 版本失败"
               exit 1
             fi
-
-            clawhub --no-input skill publish "${skill_dir}" \
-              --slug "${skill_slug}" \
-              --name "${skill_name}" \
-              --version "${skill_version}" \
-              --dry-run
-            clawhub --no-input skill publish "${skill_dir}" \
-              --slug "${skill_slug}" \
-              --name "${skill_name}" \
-              --version "${skill_version}" \
-              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+            printf '%s\t%s\t%s\n' "${skill_dir}" "${skill_slug}" "${skill_name}" >> "${SKILLS_TABLE}"
           done
+
+      - name: 登录 ClawHub
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          clawhub login --token "${CLAWHUB_TOKEN}"
+          clawhub whoami
+
+      - name: 预检 Skill
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          # stable 走 latest 标签，其他渠道用渠道名，避免预发布被标成 latest
+          skill_tags="latest"
+          if [ "${INTERIOR_CHANNEL}" != "stable" ]; then
+            skill_tags="${INTERIOR_CHANNEL}"
+          fi
+          while IFS="$(printf '\t')" read -r skill_dir skill_slug skill_name; do
+            [ -n "${skill_dir}" ] || continue
+            clawhub --no-input skill publish "${skill_dir}" \
+              --slug "${skill_slug}" \
+              --name "${skill_name}" \
+              --version "${INTERIOR_VERSION_NUMBER}" \
+              --tags "${skill_tags}" \
+              --dry-run
+          done < "${SKILLS_TABLE}"
+
+      - name: 发布 Skill
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          interval="${PUBLISH_INTERVAL:-15}"
+          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
+          skill_tags="latest"
+          if [ "${INTERIOR_CHANNEL}" != "stable" ]; then
+            skill_tags="${INTERIOR_CHANNEL}"
+          fi
+          publish_one() {
+            clawhub --no-input skill publish "$1" \
+              --slug "$2" \
+              --name "$3" \
+              --version "${INTERIOR_VERSION_NUMBER}" \
+              --tags "${skill_tags}" \
+              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+          }
+          first=1
+          while IFS="$(printf '\t')" read -r skill_dir skill_slug skill_name; do
+            [ -n "${skill_dir}" ] || continue
+            if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
+            publish_one "${skill_dir}" "${skill_slug}" "${skill_name}" || {
+              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
+              sleep "${retry_wait}"
+              publish_one "${skill_dir}" "${skill_slug}" "${skill_name}"
+            }
+          done < "${SKILLS_TABLE}"
 
   - name: 发布 360 Secure SkillHub Skill
     runner:
       tags: cnb:arch:amd64
+    docker:
+      image: docker.cnb.cool/dtapp/node/skill:26.14.0
     env:
-      SKILL_DIRS: skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk
+      # 仓库差异区：新增 skill 目录时在这里追加
+      SKILL_DIRS: >-
+        skills/goreleaser-packaging-spec skills/goreleaser-packaging-spec-with-fpk skills/goreleaser-packaging-spec-linux-only
+        skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt
+      SKILLS_TABLE: .cnb-skills.tsv
+      # 登录态写进工作区，跨 stage 复用
+      SECURE_SKILLS_CONFIG_PATH: /workspace/.ci-cli/secure-skills.json
+    imports:
+      - https://cnb.cool/dtapp/envs/-/blob/main/360.skillhub.yml
     stages:
       - *await_version_gate
-      - name: 安装并发布 360 Secure SkillHub Skill
-        image: node:24
+      - *await_publish_config
+
+      - name: 验证 360 Secure SkillHub CLI
+        if: |
+          [ "$SECURE_SKILLS_ENABLED" = "true" ]
         allowFailure: true
-        timeout: 10m
-        imports:
-          - https://cnb.cool/dtapp/envs/-/blob/main/360.skillhub.yml
         script: |
           set -eu
-
-          if [ -z "${SECURE_SKILLS_TOKEN:-}" ]; then
-            echo "::warning::未配置 SECURE_SKILLS_TOKEN，跳过 360 Secure SkillHub 发布"
-            exit 0
-          fi
-
-          npm i -g secure-skills-cli
           secure-skills --cli-version
-          secure-skills login --token "${SECURE_SKILLS_TOKEN}"
-          secure-skills whoami
 
-          # 每个 Skill 的 slug / displayName 各自不同，必须逐个从自己的 SKILL.md 读取。
+      # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
+      - name: 同步 Skill 版本
+        if: |
+          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
           skill_version="${INTERIOR_VERSION_NUMBER}"
+          : > "${SKILLS_TABLE}"
           for skill_dir in ${SKILL_DIRS}; do
             skill_file="${skill_dir}/SKILL.md"
             if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
-              echo "::error::${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "错误：${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "${skill_slug}" ] || [ -z "${skill_name}" ]; then
-              echo "::error::无法从 ${skill_file} 提取 slug 或 displayName"
+              echo "错误：无法从 ${skill_file} 提取 slug 或 displayName"
               exit 1
             fi
             sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
             rm -f "${skill_file}.bak"
             if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "::error::${skill_file} 同步 Skill 版本失败"
+              echo "错误：${skill_file} 同步 Skill 版本失败"
               exit 1
             fi
-
-            secure-skills --no-input publish "${skill_dir}" \
-              --slug "${skill_slug}" \
-              --name "${skill_name}" \
-              --version "${skill_version}" \
-              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+            printf '%s\t%s\t%s\n' "${skill_dir}" "${skill_slug}" "${skill_name}" >> "${SKILLS_TABLE}"
           done
+
+      - name: 登录 360 Secure SkillHub
+        if: |
+          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          secure-skills login --token "${SECURE_SKILLS_TOKEN}"
+          secure-skills whoami
+
+      # secure-skills publish 没有 --dry-run，无预检可用，直接发布
+      - name: 发布 Skill
+        if: |
+          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+        allowFailure: true
+        script: |
+          set -eu
+          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          interval="${PUBLISH_INTERVAL:-15}"
+          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
+          publish_one() {
+            secure-skills --no-input publish "$1" \
+              --slug "$2" \
+              --name "$3" \
+              --version "${INTERIOR_VERSION_NUMBER}" \
+              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
+          }
+          first=1
+          while IFS="$(printf '\t')" read -r skill_dir skill_slug skill_name; do
+            [ -n "${skill_dir}" ] || continue
+            if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
+            publish_one "${skill_dir}" "${skill_slug}" "${skill_name}" || {
+              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
+              sleep "${retry_wait}"
+              publish_one "${skill_dir}" "${skill_slug}" "${skill_name}"
+            }
+          done < "${SKILLS_TABLE}"
 
 '**':
   web_trigger_release_skill: *trigger_release_skill
