@@ -6,3 +6,4 @@
 | [GoReleaser 打包规范（含 fpk）](goreleaser-packaging-spec-with-fpk/SKILL.md)      | 在通用打包规范基础上增加 fpk（fnOS）格式的产物命名、manifest 版本换算与校验规则；apk 部分的规则与通用规范一致。                |
 | [GoReleaser 打包规范（仅 Linux）](goreleaser-packaging-spec-linux-only/SKILL.md)  | 通用规范的 Linux 子集：只保留 linux/amd64、linux/arm64 两个组合，覆盖归档、deb、rpm、apk、pkg.tar.zst，不含 darwin / windows。 |
 | [GoReleaser 打包规范（不含 Linux）](goreleaser-packaging-spec-non-linux/SKILL.md) | 通用规范的桌面子集：只保留 darwin、windows 四个组合，覆盖归档与 windows 安装器；无 `nfpms`、无 Linux 版本分叉。                |
+| [GoReleaser 打包规范（OpenWrt）](goreleaser-packaging-spec-openwrt/SKILL.md)      | OpenWrt 子集：Linux 包格式只留 apk 并新增 ipk（opkg），另有通用归档；去掉 deb / rpm / pkg.tar.zst 与 darwin / windows。        |
