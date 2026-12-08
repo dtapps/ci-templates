@@ -1,0 +1,193 @@
+---
+
+name: goreleaser-packaging-spec-non-linux
+
+slug: goreleaser-packaging-spec-non-linux
+
+displayName: GoReleaser 打包规范（不含 Linux）
+
+version: '1.0.0'
+
+summary: 面向 darwin / windows 的 GoReleaser 产物命名、版本与校验规格。
+
+license: MIT
+
+description: "定义不含 Linux 平台的 GoReleaser 打包产物命名模板、版本写法与完整性校验，作为对外契约；覆盖 darwin / windows 归档与 windows 安装器。"
+
+---
+
+# GoReleaser 打包规范（不含 Linux）
+
+> 本文档为打包产物的实现规格。任何 AI 在实现或修改打包流程前，必须先完整读取本文档，并严格遵循其中的命名、版本与校验规则。偏离即视为错误实现。
+
+## 附带资源
+
+以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
+
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含 darwin / windows 归档（`archives`，统一 zip）与 `checksum`。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。windows 安装器不在模板内，按 §4.2 的命名另行接入。
+- `references/Makefile.md`：Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含 §3.4 版本变量块（必须原样保留）与 `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `APP_NAME` 后即可用。扩展点：`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数。
+- 两者需保持口径一致：归档与安装器的文件名版本只来自 `GORELEASER_RAW_VERSION`，配置与脚本都不得另做替换；产物前缀与 `APP_NAME` 一致。
+- 本规范不含 Linux，因此**没有** `nfpms` 段、`scripts/postinstall.sh` / `scripts/preremove.sh`，也没有任何 `GORELEASER_LINUX_*_VERSION` 变量。需要 linux 包时改用 `goreleaser-packaging-spec`。
+
+## 1. 范围与约束
+
+1.1 本规范定义打包产物的命名模板、版本写法与校验要求，作为对外契约。
+
+1.2 实现必须使用 GoReleaser 完成构建与归档，不得引入其他发布框架替代。
+
+1.3 命名模板、目录结构、版本写法属于契约内容，不得调整。
+
+1.4 产物数量是**派生值**，不属于契约内容：它由本次发布的平台集合（§2）与产物类别（§4）取积得出，因此不同发布之间可以不同；只有命名模板恒定。
+
+1.5 未纳入本次发布目标的平台或产物类别，不产出产物，也不构成产物缺失。
+
+1.6 校验文件的覆盖范围按本次实际产出的产物计算（§6）。
+
+1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，更新程序名固定为 `update-<APP>`，实现时由项目名替换。因此更新程序的产物文件名一律以 `update-` 开头，文中不再使用其他占位符：
+
+- 主程序：`<APP>-<RawVersion>-windows-amd64.zip`
+- 更新程序：`update-<APP>-<RawVersion>-windows-amd64.zip`
+
+## 2. 平台矩阵
+
+2.1 平台以 (OS, Arch) 组合标识，完整矩阵共 4 个组合（不含 Linux）：
+
+| OS      | Arch         | 允许的产物类别 |
+|---------|--------------|----------------|
+| darwin  | amd64, arm64 | 归档           |
+| windows | amd64, arm64 | 归档、安装器   |
+
+2.2 一次发布声明平台集合 P（P ⊆ 完整矩阵），产物只在 P 上生成。
+
+2.3 windows 的安装器在 P 之内另行择定；未择定的不产出产物。平台集合与产物类别相互独立。
+
+2.4 产物集合按声明取，不补齐、不生成占位文件。
+
+## 3. 版本规则
+
+### 3.1 版本形态
+
+发布 tag 一律带 `v` 前缀，后接下列任一形态：
+
+| 形态     | 示例 tag                  | 说明                                             |
+|----------|---------------------------|--------------------------------------------------|
+| 正式版   | `v1.2.3`                  | 形如 `X.Y.Z`                                     |
+| RC       | `v1.2.3-rc.1`             | 预发布，序号从 1 开始                            |
+| Beta     | `v1.2.3-beta.1`           | 预发布，序号从 1 开始                            |
+| Alpha    | `v1.2.3-alpha.1`          | 预发布，序号从 1 开始                            |
+| nightly  | `v1.2.3-nightly.20260101` | 预发布段的日期固定为 `YYYYMMDD`                  |
+| 时间戳版 | `v20260101123456`         | 未提供版本号时生成，`YYYYMMDDHHmmss`，按本地时区 |
+
+产物文件名一律去掉 `v` 前缀；`v` 只出现在 tag 上。
+
+### 3.2 版本写法：只有一种，不做分叉
+
+本规范不含 Linux，也就没有 deb / rpm / apk / pkg.tar.zst 这类带包管理器版本语法的格式，因此**不存在按格式分叉**：
+
+| 产物类别      | 文件名版本   | 变量                     |
+|---------------|--------------|--------------------------|
+| 归档 / 安装器 | `1.2.3-rc.1` | `GORELEASER_RAW_VERSION` |
+
+- **RawVersion**：tag 去掉 `v` 的原始串，连字符保留，如 `1.2.3`、`1.2.3-rc.1`、`1.2.3-nightly.20260101`、`20260101123456`。归档与安装器的文件名、校验文件、二进制的版本信息全部用它。
+- zip / exe 的文件名没有 `-` 限制，`-` 与 `.` 都可直接出现，因此这里**不做任何替换**，RawVersion 原样写进文件名。
+- 若将来引入带版本语法的格式（例如 linux 的 deb / apk），必须按该格式另立规则，不得就地改写 `GORELEASER_RAW_VERSION`。
+
+### 3.3 各形态的取值
+
+| 形态     | tag                       | RawVersion               | 归档 / 安装器文件名      |
+|----------|---------------------------|--------------------------|--------------------------|
+| 正式版   | `v1.2.3`                  | `1.2.3`                  | `1.2.3`                  |
+| RC       | `v1.2.3-rc.1`             | `1.2.3-rc.1`             | `1.2.3-rc.1`             |
+| Beta     | `v1.2.3-beta.1`           | `1.2.3-beta.1`           | `1.2.3-beta.1`           |
+| Alpha    | `v1.2.3-alpha.1`          | `1.2.3-alpha.1`          | `1.2.3-alpha.1`          |
+| nightly  | `v1.2.3-nightly.20260101` | `1.2.3-nightly.20260101` | `1.2.3-nightly.20260101` |
+| 时间戳版 | `v20260101123456`         | `20260101123456`         | `20260101123456`         |
+
+规则：
+
+- 六种形态一视同仁：都原样透传，没有例外分支。
+- 文件名里出现 `-` 是正常的，不需要也不允许转成 `.` 或 `_`。
+
+### 3.4 实现要求：版本变量必须复制
+
+版本串只允许有一份定义。实现方必须在自己的 Makefile 里**原样复制**下面的变量块（变量名、sed 规则、语义都不得改动），其余位置只读取变量：
+
+```make
+
+# 版本信息（支持外部传入）
+# 注意：若本地存在形如 refs/tags/vX.Y.Z 的异常标签，git describe 会返回带路径前缀的
+# 版本号（如 refs/tags/v0.0.32-...），此处统一剥离该前缀，避免污染版本号。
+VERSION ?= $(shell v=$$(git describe --tags --always --dirty 2>/dev/null | sed 's|^refs/tags/||'); [ -n "$$v" ] && echo "$$v" || echo "dev")
+
+# 构建时注入的版本名：流水线在 tag 创建前构建，用 GORELEASER_CURRENT_TAG 覆盖当前 tag；
+# 本仓库的 tag 可能被 git describe 识别成 refs/tags/...，这里统一剥掉前缀。
+GORELEASER_CURRENT_TAG = $(patsubst refs/tags/%,%,$(VERSION))
+
+# RawVersion：去掉 tag 的 v 前缀，连字符原样保留。六种 tag 形态都在这里：
+#   1.2.3 / 1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101 / 20260101123456
+# 归档 / 安装器的文件名、二进制 buildinfo、校验文件都用它，不做任何替换。
+GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -E 's/^[vV]//')
+
+# 传给 goreleaser 及其 before hook 的版本变量。
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)'
+
+```
+
+使用要求：
+
+- 上面整段（含 `VERSION`）都要复制。`VERSION` 支持外部传入（`VERSION=v1.2.3 make ...`），流水线在 tag 创建前就靠它构建；未传入时回退 `git describe`。
+- 以命令前缀方式传递：`$(GORELEASER_ENV) goreleaser release ...`，不要 `export`，避免污染 make 的全局环境。
+- 归档的文件名模板只做拼接：`<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}`（`.Env` 自 GoReleaser v2.3 起可用），不做任何替换。
+- 变量缺失时文件名模板会直接报错（`map has no entry for key "RAW_VERSION"`），这是有意的失败，不要靠写死默认值绕过。
+- 客户端按 tag 现拼下载文件名时，结果必须与 §3.3 的「归档 / 安装器文件名」列逐字一致，否则下载 404。
+
+## 4. 产物清单（完整矩阵 13 项）
+
+本节给出完整矩阵（P 为 4 个组合、产物类别全开）下的产物全集，共 13 项：12 项产物 + 1 项 `SHA256SUMS`。各节标题括号内的条数即该全集下的数量。
+
+当发布声明的 P 或产物类别为子集时，产物集合按同一套命名模板裁剪：模板不变，数量减少（§1.4）。核对时以本次声明为基准，不以 13 为基准。
+
+条目按系统组织：darwin、windows 各自成节，Windows 的安装器列在 §4.2。`{amd64,arm64}` 表示架构位，每个条目在两个架构各产出一份。表内更新程序一律按 §1.7 写成 `update-<APP>-...`，`update-` 在最前面。
+
+### 4.1 darwin（完整矩阵 4 项）
+
+| 产物         | 文件名模板                                           | 版本       |
+|--------------|------------------------------------------------------|------------|
+| 主程序归档   | `<APP>-<RawVersion>-darwin-{amd64,arm64}.zip`        | RawVersion |
+| 更新程序归档 | `update-<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` | RawVersion |
+
+### 4.2 windows（完整矩阵 8 项）
+
+| 产物           | 文件名模板                                                    | 版本       |
+|----------------|---------------------------------------------------------------|------------|
+| 主程序归档     | `<APP>-<RawVersion>-windows-{amd64,arm64}.zip`                | RawVersion |
+| 主程序安装器   | `<APP>-<RawVersion>-windows-{amd64,arm64}-install.exe`        | RawVersion |
+| 更新程序归档   | `update-<APP>-<RawVersion>-windows-{amd64,arm64}.zip`         | RawVersion |
+| 更新程序安装器 | `update-<APP>-<RawVersion>-windows-{amd64,arm64}-install.exe` | RawVersion |
+
+- 归档统一 `.zip`：darwin 的 GoReleaser 默认是 `.tar.gz`，必须在 `archives.formats` 里显式指定 `zip`，否则与上表不符。
+- 安装器不在 `references/goreleaser.yaml` 内，按本表命名另行接入；`-install.exe` 后缀与 `update-` 前缀都属于契约。
+
+### 4.3 校验文件（1）
+
+```
+SHA256SUMS
+```
+
+必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 12 项）。
+
+## 5. 可选产物（0–2 项）
+
+```
+GIT_COMMIT
+BUILD_TIME
+```
+
+非必需。**消费方必须容忍其缺失**，不得将其作为发布有效性的判定条件。若产出，格式为纯文本单行。
+
+## 6. 完整性校验
+
+- `SHA256SUMS` 必须产出，且必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 12 项）。
+- 签名文件（若有）独立于产物计数，不计入总数。
+- 可选产物（§5）不计入产物总数；若产出，应一并纳入 `SHA256SUMS`。
+- 判定发布是否完整，以本次声明的平台集合 P 与产物类别为基准（§1.4、§2、§4），不以完整矩阵为基准。
