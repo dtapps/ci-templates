@@ -38,7 +38,8 @@ builds:
       - -buildvcs=false
     ldflags:
       - -s -w
-      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
+        }}{{ end }}'
 
 # UPX 默认关闭：make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true。
 # 当前模板只构建 Linux；darwin / windows 不在本模板范围内。

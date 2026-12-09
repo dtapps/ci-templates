@@ -14,6 +14,14 @@ YAMLFMT_ARGS=()
 YAML_TARGETS=(
   ".cnb"
   ".github"
+  "skills/goreleaser-packaging-spec/"
+  "skills/goreleaser-packaging-spec-all-arch/"
+  "skills/goreleaser-packaging-spec-linux-all-arch/"
+  "skills/goreleaser-packaging-spec-linux-all-arch-with-ipk/"
+  "skills/goreleaser-packaging-spec-linux-only/"
+  "skills/goreleaser-packaging-spec-linux-only-with-fpk/"
+  "skills/goreleaser-packaging-spec-with-fpk/"
+  ".cnb.yml"
   "announcement-cleanup-15.yml"
   "announcement-cleanup-30.yml"
   "announcement-cleanup-180.yml"
@@ -83,6 +91,12 @@ SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_GLOB="*.sh"
 SHELL_TARGETS=(
   "scripts/"
+  "skills/goreleaser-packaging-spec/scripts/"
+  "skills/goreleaser-packaging-spec-all-arch/scripts/"
+  "skills/goreleaser-packaging-spec-linux-all-arch/scripts/"
+  "skills/goreleaser-packaging-spec-linux-all-arch-with-ipk/scripts/"
+  "skills/goreleaser-packaging-spec-linux-only/scripts/"
+  "skills/goreleaser-packaging-spec-linux-only-with-fpk/scripts/"
   "skills/goreleaser-packaging-spec-with-fpk/scripts/"
 )
 SHELL_EXCLUDES=()

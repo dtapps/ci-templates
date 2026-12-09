@@ -64,7 +64,8 @@ builds:
       - -buildvcs=false
     ldflags:
       - -s -w
-      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
+        }}{{ end }}'
 
   # darwin：只支持 amd64 / arm64。
   - id: <APP>-darwin
@@ -82,7 +83,8 @@ builds:
       - -buildvcs=false
     ldflags:
       - -s -w
-      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
+        }}{{ end }}'
 
   # windows：Go 1.27 支持 386 / amd64 / arm64（无 32 位 arm）。
   - id: <APP>-windows
@@ -101,7 +103,8 @@ builds:
       - -buildvcs=false
     ldflags:
       - -s -w
-      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
+        }}{{ end }}'
 
 # 归档命名（spec §4）：RawVersion 保留连字符，这里不做任何替换。
 archives:
