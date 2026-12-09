@@ -61,7 +61,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 
 - `<APP>-<RawVersion>-linux-amd64.tar.gz`
 
-本规范只覆盖 OpenWrt 所在的 Linux，升级由 opkg / apk 完成，因此不单列更新程序产物（§4.1）。
+本规范只覆盖 OpenWrt 所在的 Linux，升级由 opkg / apk 完成。
 
 ## 2. 平台矩阵
 
@@ -221,7 +221,7 @@ BUILD_TIME
 
 ## 7. UPX 压缩（可选）
 
-7.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED=false`。开启用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；未开启时产物与未压缩构建一致。
+7.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED ?= true`。关闭用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`；关闭时产物与未压缩构建一致。
 
 7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 

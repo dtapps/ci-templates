@@ -61,7 +61,7 @@ description_en: "Linux-only variant defining GoReleaser artifact naming, version
 
 - `<APP>-<RawVersion>-linux-amd64.tar.gz`
 
-本规范只覆盖 Linux，升级沿用归档或对应系统的包，因此不单列更新程序产物（§4.1）。
+本规范只覆盖 Linux，升级沿用归档或对应系统的包。
 
 ## 2. 平台矩阵
 
@@ -200,7 +200,6 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 | 主程序 apk         | Alpine Linux 系             | `<APP>-<ApkVersion>-linux-{amd64,arm64}.apk`            | ApkVersion    | `nfpms` 的 apk 格式，与 deb 同一条目、文件名用 `overrides` |
 | 主程序 pkg.tar.zst | Arch Linux 系               | `<APP>-<PacmanVersion>-linux-{amd64,arm64}.pkg.tar.zst` | PacmanVersion | `nfpms` 的 archlinux 格式，与 deb 同一条目                 |
 
-- Linux 不单列更新程序产物：升级沿用原有安装格式（归档或对应系统的包），避免绕过包管理器的记录与校验。
 - 表中 `DebVersion` / `RpmVersion` / `ApkVersion` / `PacmanVersion` 即 §3.4 的 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION` / `GORELEASER_LINUX_PACMAN_VERSION`。
 - deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 带固定 epoch：`1:1.2.3rc.1-1`（epoch `1` + semver 主版本 + 预发布段，pkgrel 固定 `1`），预发布段保留、vercmp 判定低于正式版 `1:1.2.3-1`，字面与文件名不同。
 - rpm / archlinux 与 deb 共用 `nfpms.scripts`（`postinstall` / `preremove`）；rpm 走 `%post` / `%preun`，archlinux 走 `.INSTALL`，脚本内文案是 deb 系，需要区分时用 `overrides.<format>.scripts` 另给。
@@ -233,7 +232,7 @@ BUILD_TIME
 
 ## 7. UPX 压缩（可选）
 
-7.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED=false`。开启用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；未开启时产物与未压缩构建一致。
+7.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED ?= true`。关闭用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`；关闭时产物与未压缩构建一致。
 
 7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 

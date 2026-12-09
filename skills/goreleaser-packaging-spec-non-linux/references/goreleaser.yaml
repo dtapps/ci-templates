@@ -5,7 +5,6 @@
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 按项目改 main 路径与 ldflags 里的包路径（示例用 example.com/<APP>）。
 #   3. 归档的文件名版本只从 Makefile 的 RAW_VERSION 取，不在这里做替换。
-#   4. windows 安装器不在本文件内，按 spec §4.2 的命名另行接入。
 
 version: 2
 
@@ -15,7 +14,7 @@ project_name: <APP>
 snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
-# 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物（归档）。
+# 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物（主程序归档）。
 checksum:
   name_template: SHA256SUMS
   ids:
@@ -51,8 +50,8 @@ archives:
       - zip
     name_template: '<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}'
 
-# UPX 默认关闭：make goreleaser-release GORELEASER_UPX_WINDOWS_ENABLED=true。
-# 平台独立开关：GORELEASER_UPX_WINDOWS_ENABLED / GORELEASER_UPX_DARWIN_ENABLED，默认全部关闭；
+# UPX 默认开启（windows），关闭用 make goreleaser-release GORELEASER_UPX_WINDOWS_ENABLED=false。
+# 平台独立开关：GORELEASER_UPX_WINDOWS_ENABLED / GORELEASER_UPX_DARWIN_ENABLED，windows 默认开启；
 # darwin 出于稳定与安全考虑默认关闭。
 upx:
   - enabled: '{{ and (eq .Env.UPX_WINDOWS_ENABLED "true") (eq .Env.UPX_WINDOWS_LEVEL "default") }}'

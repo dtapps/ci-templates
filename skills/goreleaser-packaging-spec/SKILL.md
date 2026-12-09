@@ -12,15 +12,15 @@ summary: 面向 Golang 项目的 GoReleaser 打包产物命名、版本与校验
 
 license: MIT
 
-description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk、pkg.tar.zst 与 windows 安装器。"
+description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk 与 pkg.tar.zst。"
 
 display_name: "GoReleaser 打包规范"
 
 display_name_en: "GoReleaser Packaging Spec"
 
-description_zh: "定义 GoReleaser 打包产物的命名模板、版本写法与完整性校验，覆盖归档、deb/rpm/apk 等 Linux 包格式与 windows 安装器。"
+description_zh: "定义 GoReleaser 打包产物的命名模板、版本写法与完整性校验，覆盖归档与 deb/rpm/apk 等 Linux 包格式。"
 
-description_en: "Defines GoReleaser artifact naming, versioning, and checksums for archives, deb/rpm/apk packages, and the Windows installer."
+description_en: "Defines GoReleaser artifact naming, versioning, and checksums for archives and deb/rpm/apk packages."
 
 ---
 
@@ -39,7 +39,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
 - `scripts/postinstall.sh` / `scripts/preremove.sh`：deb 安装后 / 卸载前脚本，由 `nfpms.scripts` 引用。替换 `<APP>`、按需增删 systemd 段后即可用。
-- `references/goreleaser.yaml`：GoReleaser 配置模板，含 linux / darwin / windows 三平台归档（`archives`）、deb / rpm / apk / pkg.tar.zst（`nfpms`）与 `checksum`；pkg.tar.zst 的架构范围由 GoReleaser 按上游白名单过滤，见 §4.1。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含 linux / darwin / windows 主程序归档（`archives`）、deb / rpm / apk / pkg.tar.zst（`nfpms`）与 `checksum`；pkg.tar.zst 的架构范围由 GoReleaser 按上游白名单过滤，见 §4.1。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
 - `references/Makefile.md`：Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含 §3.4 版本变量块（必须原样保留）与 `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `APP_NAME` 后即可用。扩展点：`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数；新增包格式按 deb 写法加 `GORELEASER_LINUX_<FORMAT>_VERSION` 并加入 `GORELEASER_ENV`。
 - 两者需保持口径一致：deb / rpm / apk 的文件名版本分别只来自 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION`；产物前缀与 `APP_NAME` 一致；`nfpms.scripts` 指向 `scripts/postinstall.sh` / `scripts/preremove.sh`。
 
@@ -57,10 +57,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 
 1.6 校验文件的覆盖范围按本次实际产出的产物计算（§6）。
 
-1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，更新程序名固定为 `update-<APP>`，实现时由项目名替换。因此更新程序的产物文件名一律以 `update-` 开头，文中不再使用其他占位符：
-
-- 主程序：`<APP>-<RawVersion>-linux-amd64.tar.gz`
-- 更新程序：`update-<APP>-<RawVersion>-windows-amd64.zip`
+1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，实现时由项目名替换。产物文件名一律以 `<APP>` 开头，例如 `<APP>-<RawVersion>-linux-amd64.tar.gz`。
 
 ## 2. 平台矩阵
 
@@ -70,7 +67,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 |---------|--------------|----------------------------------|
 | linux   | amd64, arm64 | 归档、deb、rpm、apk、pkg.tar.zst |
 | darwin  | amd64, arm64 | 归档                             |
-| windows | amd64, arm64 | 归档、安装器                     |
+| windows | amd64, arm64 | 归档                             |
 
 2.2 一次发布声明平台集合 P（P ⊆ 完整矩阵），产物只在 P 上生成。
 
@@ -99,7 +96,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 
 版本串分三类，实现时**不得**只做一种全局替换：
 
-- **RawVersion**：tag 去掉 `v` 的原始串，连字符保留，如 `1.2.3`、`1.2.3-rc.1`、`1.2.3-nightly.20260101`、`20260101123456`。用于归档、安装器、更新程序、校验文件与二进制的版本信息。
+- **RawVersion**：tag 去掉 `v` 的原始串，连字符保留，如 `1.2.3`、`1.2.3-rc.1`、`1.2.3-nightly.20260101`、`20260101123456`。用于归档、校验文件与二进制的版本信息。
 - **文件名版本**：出现在 `<APP>-<...>-linux-<arch>` 里的串，每个格式一个变量（见下表与 §3.4）。
 - **包内版本**：写进包元数据的串，由打包工具从 `RawVersion` 自行转换，实现方不手写 `~`。
 
@@ -179,13 +176,13 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 - 示例已在 `nfpms.formats` 里开启 deb / rpm / apk / archlinux（`formats: [deb, rpm, apk, archlinux]`），四者共用同一个 `nfpms` 条目，但 `file_name_template` 由 rpm / archlinux / apk 的 `overrides` 分别覆盖；apk 的包内 pkgver 由 nfpm 生成。
 - 客户端按 tag 现拼下载文件名时，结果必须与 §3.3 的「文件名」列逐字一致，否则下载 404。
 
-## 4. 产物清单（完整矩阵 23 项）
+## 4. 产物清单（完整矩阵 15 项）
 
-本节给出完整矩阵（P 为 6 个组合、Linux 格式全开）下的产物全集，共 23 项：22 项产物 + 1 项 `SHA256SUMS`。各节标题括号内的条数即该全集下的数量。
+本节给出完整矩阵（P 为 6 个组合、Linux 格式全开）下的产物全集，共 15 项：14 项产物 + 1 项 `SHA256SUMS`。各节标题括号内的条数即该全集下的数量。
 
-当发布声明的 P 或格式为子集时，产物集合按同一套命名模板裁剪：模板不变，数量减少（§1.4）。核对时以本次声明为基准，不以 23 为基准。
+当发布声明的 P 或格式为子集时，产物集合按同一套命名模板裁剪：模板不变，数量减少（§1.4）。核对时以本次声明为基准，不以 15 为基准。
 
-条目按系统组织：Linux 的发行版归属列在 §4.1 的「系统」列；darwin、windows 各自成节。`{amd64,arm64}` 表示架构位，每个条目在两个架构各产出一份。表内更新程序一律按 §1.7 写成 `update-<APP>-...`，`update-` 在最前面。
+条目按系统组织：Linux 的发行版归属列在 §4.1 的「系统」列；darwin、windows 各自成节。`{amd64,arm64}` 表示架构位，每个条目在两个架构各产出一份。
 
 ### 4.1 Linux（完整矩阵 10 项）
 
@@ -199,28 +196,23 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 | 主程序 apk         | Alpine Linux 系             | `<APP>-<ApkVersion>-linux-{amd64,arm64}.apk`            | ApkVersion    | `nfpms` 的 apk 格式，与 deb 同一条目、文件名用 `overrides` |
 | 主程序 pkg.tar.zst | Arch Linux 系               | `<APP>-<PacmanVersion>-linux-{amd64,arm64}.pkg.tar.zst` | PacmanVersion | `nfpms` 的 archlinux 格式，与 deb 同一条目                 |
 
-- Linux 不单列更新程序产物：升级沿用原有安装格式（归档或对应系统的包），避免绕过包管理器的记录与校验。更新程序产物仅在 darwin、windows 列出。
 - 表中 `DebVersion` / `RpmVersion` / `ApkVersion` / `PacmanVersion` 即 §3.4 的 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION` / `GORELEASER_LINUX_PACMAN_VERSION`。
 - deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 带固定 epoch：`1:1.2.3rc.1-1`（epoch `1` + semver 主版本 + 预发布段，pkgrel 固定 `1`），预发布段保留、vercmp 判定低于正式版 `1:1.2.3-1`，字面与文件名不同。
 - rpm / archlinux 与 deb 共用 `nfpms.scripts`（`postinstall` / `preremove`）；rpm 走 `%post` / `%preun`，archlinux 走 `.INSTALL`，脚本内文案是 deb 系，需要区分时用 `overrides.<format>.scripts` 另给。
 - archlinux（`pkg.tar.zst`）已开启，面向用 pacman 的 Arch 系发行版（Arch / Manjaro / EndeavourOS 等）；架构范围由 GoReleaser 按上游白名单过滤（Arch 官方仅 x86_64），本模板下产出 amd64 / arm64 两个架构，其余架构自动跳过、不报错；`overrides.archlinux` 固定 `epoch: '1'`，否则 nfpm 在 epoch 为空时会丢弃预发布段、使 RC 与正式版包内版本相同；epoch 恒定不可移除，否则新版本会被判定为降级。文件名走 `overrides.archlinux` 的 `LINUX_PACMAN_VERSION`。
 - apk 包内 pkgver 由 nfpm 从 tag 生成：正式版为 `1.2.3-r1`；预发布为 `1.2.3_rc.1-r1`，`_rc` 后带点号不符合 apk 版本语法（`_` 后缀后只能跟数字），apk 不校验包自身版本、仍可安装，但排序与比较语义不可靠。文件名已按 §3.3 修正为合法写法（`1.2.3_rc1`），问题只存在于包内 pkgver。
 
-### 4.2 darwin（完整矩阵 4 项）
+### 4.2 darwin（完整矩阵 2 项）
 
-| 产物         | 文件名模板                                           | 版本       |
-|--------------|------------------------------------------------------|------------|
-| 主程序归档   | `<APP>-<RawVersion>-darwin-{amd64,arm64}.zip`        | RawVersion |
-| 更新程序归档 | `update-<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` | RawVersion |
+| 产物       | 文件名模板                                    | 版本       |
+|------------|-----------------------------------------------|------------|
+| 主程序归档 | `<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` | RawVersion |
 
-### 4.3 windows（完整矩阵 8 项）
+### 4.3 windows（完整矩阵 2 项）
 
-| 产物           | 文件名模板                                                    | 版本       |
-|----------------|---------------------------------------------------------------|------------|
-| 主程序归档     | `<APP>-<RawVersion>-windows-{amd64,arm64}.zip`                | RawVersion |
-| 主程序安装器   | `<APP>-<RawVersion>-windows-{amd64,arm64}-install.exe`        | RawVersion |
-| 更新程序归档   | `update-<APP>-<RawVersion>-windows-{amd64,arm64}.zip`         | RawVersion |
-| 更新程序安装器 | `update-<APP>-<RawVersion>-windows-{amd64,arm64}-install.exe` | RawVersion |
+| 产物       | 文件名模板                                     | 版本       |
+|------------|------------------------------------------------|------------|
+| 主程序归档 | `<APP>-<RawVersion>-windows-{amd64,arm64}.zip` | RawVersion |
 
 ### 4.4 校验文件（1）
 
@@ -228,7 +220,7 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 SHA256SUMS
 ```
 
-必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 22 项）。
+必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 14 项）。
 
 ## 5. 可选产物（0–2 项）
 
@@ -241,14 +233,14 @@ BUILD_TIME
 
 ## 6. 完整性校验
 
-- `SHA256SUMS` 必须产出，且必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 22 项）。
+- `SHA256SUMS` 必须产出，且必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 14 项）。
 - 签名文件（若有）独立于产物计数，不计入总数。
 - 可选产物（§5）不计入产物总数；若产出，应一并纳入 `SHA256SUMS`。
 - 判定发布是否完整，以本次声明的平台集合 P 与格式集合为基准（§1.4、§2、§4），不以完整矩阵为基准。
 
 ## 7. UPX 压缩（可选）
 
-7.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 默认均为 false。按平台单独开启，例如 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；darwin 出于稳定与安全考虑保持默认关闭。
+7.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED` 默认 true，`GORELEASER_UPX_DARWIN_ENABLED` 默认 false（darwin 出于稳定与安全考虑保持关闭）。按平台单独关闭，例如 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`。
 
 7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 

@@ -9,8 +9,6 @@
 #      不在这里做替换。
 #   4. 每个 OS 一个 builds 条目：goos 不同，支持的 goarch 集合也不同，不能拿一份 goarch 列表跑全部 goos。
 #   5. archlinux（pkg.tar.zst）已开启：架构范围由 GoReleaser 按上游白名单过滤（spec §4.1）。
-#   6. windows 安装器（-install.exe）与更新程序（update-<APP>）GoReleaser 无原生管道，
-#      按 spec §4.2 / §4.3 的命名由外部流程产出，不要用 archives / nfpms 伪造。
 
 version: 2
 
@@ -113,9 +111,9 @@ archives:
       - zip
     name_template: '<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}'
 
-# UPX 默认关闭：make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true。
+# UPX 默认开启（linux / windows），关闭用 make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false / GORELEASER_UPX_WINDOWS_ENABLED=false。
 # 平台独立开关：GORELEASER_UPX_LINUX_ENABLED / GORELEASER_UPX_WINDOWS_ENABLED / GORELEASER_UPX_DARWIN_ENABLED，
-# 默认全部关闭；darwin 出于稳定与安全考虑默认关闭。
+# linux / windows 默认开启；darwin 出于稳定与安全考虑默认关闭。
 upx:
   - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "default") }}'
     goos: [linux]
