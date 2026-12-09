@@ -1,0 +1,102 @@
+# GoReleaser 配置：Wails v3 应用。
+#
+# 模板标识：Wails3 打包规范（goreleaser-packaging-spec-wails3）
+# 落地到项目时文件名固定为 .goreleaser.yaml，调用方式：goreleaser release -f .goreleaser.yaml
+#
+# 这里不编译、不打 nfpms：wails3 已经在 before.hooks 里完成构建与安装包产出，
+# GoReleaser 只负责把 bin/ 下的产物收进契约命名的归档，并生成 SHA256SUMS。
+# 安装包的改名与最终清单由 scripts/package-wails3.sh 和
+# scripts/merge-wails3-artifacts.sh 处理（spec §4、§5）。
+#
+# 单系统 CI：先用 scripts/wails3-config.sh linux amd64 out.yaml 裁出本机条目，
+# 再用 -f out.yaml 调用。完整文件直接跑会因为其它平台的 bin/ 不存在而报错。
+# 裁剪按条目 id 的平台后缀识别，所以每条 archives 的 id 必须是 <APP>-<os>-<arch>，
+# 且条目之间不要写注释（注释会被算进上一条条目）。
+#
+# darwin 的 .app 是目录：整目录收进归档并用 wrap_in_directory 包一层，让 zip 顶层只保留
+# 一个 <APP>.app 且 Contents/ 结构不变，满足 Wails v3 updater「单顶层条目」的要求；
+# linux / windows 直接装单个文件。不要对 .app 用 strip_parent，它会把 Contents/ 压平。
+version: 2
+
+project_name: <APP>
+
+# GoReleaser 在 builds 为空时会自动补一个默认 go build；这里留一个显式跳过的 build，
+# 既保证不编译任何 Go 代码，又能让 archives 正常执行（meta 归档不依赖 build 产物）。
+builds:
+  - id: none
+    skip: true
+
+release:
+  disable: true
+
+# 构建与打包交给 wails3（GUI 需要 CGO，通常只能在目标系统上跑）。
+# 只要归档不要安装包时，把这一行换成 wails3 build。
+before:
+  hooks:
+    - wails3 package
+
+snapshot:
+  version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
+
+# 只校验 GoReleaser 自己产出的归档；安装包进入 dist/ 后由合并脚本统一重算清单。
+checksum:
+  name_template: SHA256SUMS
+
+archives:
+  # 每个 (os, arch) 一条 meta 归档：不带 builds，只装 files。
+  # meta 归档的 name_template 不能引用 .Os / .Arch，所以平台与架构写成固定文本。
+  - id: <APP>-linux-amd64
+    meta: true
+    formats:
+      - tar.gz
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-amd64'
+    files:
+      - src: 'bin/<APP>'
+        dst: <APP>
+
+  - id: <APP>-linux-arm64
+    meta: true
+    formats:
+      - tar.gz
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-arm64'
+    files:
+      - src: 'bin/<APP>'
+        dst: <APP>
+
+  - id: <APP>-darwin-amd64
+    meta: true
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-darwin-amd64'
+    wrap_in_directory: '<APP>.app'
+    files:
+      - src: 'bin/<APP>.app'
+        dst: .
+
+  - id: <APP>-darwin-arm64
+    meta: true
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-darwin-arm64'
+    wrap_in_directory: '<APP>.app'
+    files:
+      - src: 'bin/<APP>.app'
+        dst: .
+
+  - id: <APP>-windows-amd64
+    meta: true
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-windows-amd64'
+    files:
+      - src: 'bin/<APP>.exe'
+        dst: <APP>.exe
+
+  - id: <APP>-windows-arm64
+    meta: true
+    formats:
+      - zip
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-windows-arm64'
+    files:
+      - src: 'bin/<APP>.exe'
+        dst: <APP>.exe
