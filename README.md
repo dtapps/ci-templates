@@ -241,7 +241,29 @@ sh scripts/ci/fetch-scripts.sh --force    # 不做比对，已存在也直接覆
 sh scripts/ci/fetch-scripts.sh --check    # 只查存在性（不下载、不比对），缺失时退出码 1
 sh scripts/ci/fetch-scripts.sh --list     # 查看清单与候选源顺序
 sh scripts/ci/fetch-scripts.sh --npm-version 0.0.1-nightly.20261126  # 指定 npm 包版本或 dist-tag
+sh scripts/ci/fetch-scripts.sh --with release          # 额外拉 3 个 generate-*.sh（见下表）
+sh scripts/ci/fetch-scripts.sh --with fpk              # 额外拉 fpk 打包脚本 → scripts/goreleaser/
+sh scripts/ci/fetch-scripts.sh --with wails3           # 额外拉 3 个 wails3 脚本 → scripts/goreleaser/
+sh scripts/ci/fetch-scripts.sh --with goreleaser       # 等价于 fpk + wails3
+sh scripts/ci/fetch-scripts.sh --with release,goreleaser  # 逗号分隔组合，也可重复 --with
 ```
+
+`--with` 只在基础清单上追加，不传时行为不变。可用分组：
+
+| 分组         | 额外下载的脚本                                                               | 落盘位置              |
+|--------------|------------------------------------------------------------------------------|-----------------------|
+| `release`    | `generate-sha256sums.sh`、`generate-build-time.sh`、`generate-git-commit.sh` | `scripts/ci/`         |
+| `fpk`        | `package-fpk.sh`                                                             | `scripts/goreleaser/` |
+| `wails3`     | `merge-wails3-artifacts.sh`、`package-wails3.sh`、`wails3-config.sh`         | `scripts/goreleaser/` |
+| `goreleaser` | `fpk` + `wails3`                                                             | 同上                  |
+
+也可以用环境变量 `CI_TEMPLATES_WITH=release,fpk` 代替 `--with`，两者可叠加，重复分组自动去重。`--list` 会显示当前分组与「源路径 → 落盘路径」的对应关系，`--check` 同样会核对 with 分组里的脚本。
+
+注意：
+
+- 三个 `generate-*.sh` 原先在基础清单里，现在归到 `release` 分组；业务仓库若还在用，需要显式带上 `--with release`。
+- fpk / wails3 脚本在模板仓库的 `skills/` 下，而 npm 包只发布 `scripts/` 与 `dist/`，所以这几项只能从 CNB / GitHub / Gitee / GitLab 四个仓库源拉取；四个源全不可达时只有 with 分组会失败，基础清单不受影响。
+- 脚本落到 `scripts/goreleaser/` 后，业务仓库调用路径要按实际落点写（如 `sh scripts/goreleaser/package-fpk.sh`），skill 文档里的 `scripts/xxx.sh` 示例需相应调整。
 
 源分三类：四个仓库源、npm CDN、npm registry 与镜像，固定顺序为 `CNB → GitHub → Gitee → GitLab → jsdelivr → unpkg → npm → npmmirror → tencent`（包已发布到 npm：`@dtapp/ci-templates`）。脚本探测当前 CI 平台并用同平台仓库作为起点源，起点源排第一；**其余源一律按上述固定顺序尝试**，所以四个仓库源始终在 npm 源之前（GitHub 环境下 `cnb / gitee / gitlab` 也会排在 `npmmirror` 前面，不会被挪到末尾）；一个都匹配不上（本地开发等）时默认 CNB。某个源取不到文件（超时、404）会自动换下一个源，回退是每个文件独立的，全部失败才报错；加 `--no-fallback` 可关掉回退。也可用 `--source` 指定起点源，`CI_TEMPLATES_REF` 固定仓库分支或 tag（默认 `main`），`CI_TEMPLATES_NPM_VERSION` 固定 npm 版本或 dist-tag（默认 `latest`）。
 
@@ -249,7 +271,7 @@ sh scripts/ci/fetch-scripts.sh --npm-version 0.0.1-nightly.20261126  # 指定 np
 
 npm 源分两种取法：jsDelivr（`cdn.jsdelivr.net/npm/<包>@<版本>/<path>`）和 unpkg（`unpkg.com/<包>@<版本>/<path>`，`app.unpkg.com` 只是文件浏览界面）能按路径直接取单文件；官方 registry 和镜像（`registry.npmjs.org` / `registry.npmmirror.com` / `mirrors.cloud.tencent.com/npm`）只有整包接口，脚本会先把 `<包>-<版本>.tgz` 下载到临时目录（每次运行每个镜像最多一次）再用 `tar -xzOf` 取单个文件，因此这类源额外依赖 `tar`。`latest` / dist-tag 会先向对应 registry 解析成具体版本号，整包路径里用具体版本。
 
-本地已有同名文件时不会直接信任：先下载远端内容算 sha256，与本地一致就跳过、不一致就覆盖，所以仓库里不会停着旧版本脚本。下载先写临时文件、比对通过才 `mv`，失败不会破坏已有文件；`.sh` 必须以 `#!` 开头才落盘，避免把错误页面写成脚本。当前清单见 `fetch-scripts.sh` 的 `manifest()`：`scripts/format.sh`、`scripts/lib.sh`、`scripts/get-build-time.sh`，以及 `scripts/ci/` 下的 `delete-release.sh`、`describe-artifact.sh`、`render-ci-notice.sh`、`goreleaser-config.sh`、`generate-sha256sums.sh`。注意 `scripts/format.sh` 现在要求仓库根有 `.formatrc` 才能运行，而项目配置（目标、排除等）各仓库不同、不随脚本下发，需要在业务仓库里自己建一份，否则脚本会直接退出（退出码 2）。
+本地已有同名文件时不会直接信任：先下载远端内容算 sha256，与本地一致就跳过、不一致就覆盖，所以仓库里不会停着旧版本脚本。下载先写临时文件、比对通过才 `mv`，失败不会破坏已有文件；`.sh` 必须以 `#!` 开头才落盘，避免把错误页面写成脚本。当前基础清单见 `fetch-scripts.sh` 的 `manifest_base()`：`scripts/format.sh`、`scripts/lib.sh`、`scripts/get-build-time.sh`，以及 `scripts/ci/` 下的 `delete-release.sh`、`describe-artifact.sh`、`render-ci-notice.sh`、`goreleaser-config.sh`；`generate-sha256sums.sh` / `generate-build-time.sh` / `generate-git-commit.sh` 已移入 `release` 分组，需要用 `--with release` 才会拉取。注意 `scripts/format.sh` 现在要求仓库根有 `.formatrc` 才能运行，而项目配置（目标、排除等）各仓库不同、不随脚本下发，需要在业务仓库里自己建一份，否则脚本会直接退出（退出码 2）。
 
 时间 / 日期的取值与时区约定见 [`scripts/ci/time-and-date.md`](scripts/ci/time-and-date.md)（CNB 用北京时间，其余用 UTC）。
 
