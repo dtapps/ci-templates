@@ -56,7 +56,7 @@ description_en: "Linux-only variant that also covers fpk (fnOS) naming, versioni
 
 1.5 未纳入本次发布目标的平台或格式，不产出产物，也不构成产物缺失。
 
-1.6 校验文件的覆盖范围按本次实际产出的产物计算（§7）。
+1.6 校验文件的覆盖范围按本次实际产出的产物计算（§6）。
 
 1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，实现时由项目名替换。主程序产物形如：
 
@@ -132,7 +132,7 @@ description_en: "Linux-only variant that also covers fpk (fnOS) naming, versioni
 - 时间戳版没有连字符，任何替换都不生效，各格式全部原样透传。
 - 归档不参与分叉：它的文件名版本就是 `RawVersion`，`1.2.3-rc.1` 原样写进文件名。
 - apk 与 deb / rpm 在同一个 `nfpms` 条目，但**文件名模板不共用**：apk 走 `overrides.apk.file_name_template`，版本取 `GORELEASER_LINUX_APK_VERSION`（`1.2.3_rc1`）；包内 pkgver 仍由 nfpm 按 tag 生成，见 §4.1 的说明。
-- 时间戳版不产出 fpk：manifest 必须是 `x.y.z[-整数]`，`20260101123456` 会被 fnpack 拒绝；该形态的产物集合（§4）不含 fpk，`SHA256SUMS` 按实际产物计算（§7）。
+- 时间戳版不产出 fpk：manifest 必须是 `x.y.z[-整数]`，`20260101123456` 会被 fnpack 拒绝；该形态的产物集合（§4）不含 fpk，`SHA256SUMS` 按实际产物计算（§6）。
 - fpk manifest 的整数段 = 渠道偏移 + 序号：rc 300000、beta 200000、alpha 100000，nightly 取日期后四位（`% 10000`）；由打包脚本计算，不参与文件名。
 
 ### 3.4 实现要求：版本变量必须复制
@@ -231,28 +231,18 @@ GoReleaser 无对应内置管道，须通过 `publishers` 钩子生成后回传 
 
 不得以 `archives` 或 `nfpms` 伪造 fpk。
 
-## 6. 可选产物（0–2 项）
-
-```
-GIT_COMMIT
-BUILD_TIME
-```
-
-非必需。**消费方必须容忍其缺失**，不得将其作为发布有效性的判定条件。若产出，格式为纯文本单行。
-
-## 7. 完整性校验
+## 6. 完整性校验
 
 - `SHA256SUMS` 必须产出，且必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 12 项）。
 - 签名文件（若有）独立于产物计数，不计入总数。
-- 可选产物（§6）不计入产物总数；若产出，应一并纳入 `SHA256SUMS`。
 - 判定发布是否完整，以本次声明的平台集合 P 与格式集合为基准（§1.4、§2、§4），不以完整矩阵为基准。
 
-## 8. UPX 压缩（可选）
+## 7. UPX 压缩（可选）
 
-8.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED ?= true`。关闭用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`；关闭时产物与未压缩构建一致。
+7.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED ?= true`。关闭用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`；关闭时产物与未压缩构建一致。
 
-8.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
+7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 
-8.3 平台范围与开关：`<APP>` 与 `<APP>-fpk` 两条 build 都只覆盖 `linux/amd64`、`linux/arm64`，对应 `GORELEASER_UPX_LINUX_ENABLED`；darwin / windows 不在本模板范围内。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
+7.3 平台范围与开关：`<APP>` 与 `<APP>-fpk` 两条 build 都只覆盖 `linux/amd64`、`linux/arm64`，对应 `GORELEASER_UPX_LINUX_ENABLED`；darwin / windows 不在本模板范围内。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
 
-8.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_LINUX_ENABLED` / `UPX_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_LINUX_ENABLED` / `.Env.UPX_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。
+7.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_LINUX_ENABLED` / `UPX_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_LINUX_ENABLED` / `.Env.UPX_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。

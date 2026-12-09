@@ -70,7 +70,6 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
-#   例：make goreleaser-release GORELEASER_EXTRA_ENV="GIT_COMMIT=abc BUILD_TIME='2026-01-01'"
 # FPK_EXTRA_ENV          以 KEY='value' 形式注入额外环境变量，只作用于 scripts/package-fpk.sh。
 #   例：make goreleaser-release FPK_EXTRA_ENV="FNPACK_REQUIRE_SIGN=1 CHANGELOG='fix: xxx'"
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。

@@ -55,7 +55,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 
 1.5 未纳入本次发布目标的平台或产物类别，不产出产物，也不构成产物缺失。
 
-1.6 校验文件的覆盖范围按本次实际产出的产物计算（§6）。
+1.6 校验文件的覆盖范围按本次实际产出的产物计算（§5）。
 
 1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，实现时由项目名替换。产物文件名一律以 `<APP>` 开头，例如 `<APP>-<RawVersion>-windows-amd64.zip`。
 
@@ -180,28 +180,18 @@ SHA256SUMS
 
 必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 4 项）。
 
-## 5. 可选产物（0–2 项）
-
-```
-GIT_COMMIT
-BUILD_TIME
-```
-
-非必需。**消费方必须容忍其缺失**，不得将其作为发布有效性的判定条件。若产出，格式为纯文本单行。
-
-## 6. 完整性校验
+## 5. 完整性校验
 
 - `SHA256SUMS` 必须产出，且必须覆盖本次产出的全部产物（完整矩阵下为除自身外的 4 项）。
 - 签名文件（若有）独立于产物计数，不计入总数。
-- 可选产物（§5）不计入产物总数；若产出，应一并纳入 `SHA256SUMS`。
 - 判定发布是否完整，以本次声明的平台集合 P 与产物类别为基准（§1.4、§2、§4），不以完整矩阵为基准。
 
-## 7. UPX 压缩（可选）
+## 6. UPX 压缩（可选）
 
-7.1 UPX 默认开启：`GORELEASER_UPX_WINDOWS_ENABLED` 默认 true，`GORELEASER_UPX_DARWIN_ENABLED` 默认 false（darwin 出于稳定与安全考虑保持关闭）。按平台单独关闭，例如 `make goreleaser-release GORELEASER_UPX_WINDOWS_ENABLED=false`。
+6.1 UPX 默认开启：`GORELEASER_UPX_WINDOWS_ENABLED` 默认 true，`GORELEASER_UPX_DARWIN_ENABLED` 默认 false（darwin 出于稳定与安全考虑保持关闭）。按平台单独关闭，例如 `make goreleaser-release GORELEASER_UPX_WINDOWS_ENABLED=false`。
 
-7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
+6.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 
-7.3 平台范围与开关：本变体覆盖 darwin / windows，分别由 `GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 控制；darwin 默认关闭，确认目标 macOS 可运行后再开启。`auto` 等级按 7.2 统一解析。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
+6.3 平台范围与开关：本变体覆盖 darwin / windows，分别由 `GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 控制；darwin 默认关闭，确认目标 macOS 可运行后再开启。`auto` 等级按 6.2 统一解析。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
 
-7.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_WINDOWS_ENABLED` / `UPX_WINDOWS_LEVEL` / `UPX_DARWIN_ENABLED` / `UPX_DARWIN_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_WINDOWS_ENABLED` / `.Env.UPX_WINDOWS_LEVEL` / `.Env.UPX_DARWIN_ENABLED` / `.Env.UPX_DARWIN_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。
+6.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_WINDOWS_ENABLED` / `UPX_WINDOWS_LEVEL` / `UPX_DARWIN_ENABLED` / `UPX_DARWIN_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_WINDOWS_ENABLED` / `.Env.UPX_WINDOWS_LEVEL` / `.Env.UPX_DARWIN_ENABLED` / `.Env.UPX_DARWIN_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。
