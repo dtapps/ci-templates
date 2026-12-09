@@ -178,6 +178,9 @@ jobs:
   publish-npm:
     needs: version-gate
     runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      id-token: write
     container:
       image: ghcr.io/dtapps/golang:latest
       env:
@@ -374,14 +377,16 @@ jobs:
           else
             echo "::warning::未找到 zip，跳过 .zip"
           fi
-      - name: 上传 npm 压缩包
+      - name: 上传 npm 压缩包到 Release 附件
         if: needs.version-gate.outputs.exists != 'true'
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: softprops/action-gh-release@v3
         with:
-          name: ci-templates-npm-${{ needs.version-gate.outputs.version }}
-          path: |
+          tag_name: ${{ needs.version-gate.outputs.tag }}
+          files: |
             ci-templates-npm-*.tar.gz
             ci-templates-npm-*.zip
-          overwrite: true
-          if-no-files-found: warn
+          overwrite_files: true
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -7,6 +7,13 @@ on:
   push:
     tags:
       - 'v*'
+  # 供 publish.yml 用 workflow_call 复用，版本号由调用方传入。
+  workflow_call:
+    inputs:
+      tag:
+        description: '要发布的版本 tag，例如 v1.0.0'
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -38,7 +45,7 @@ jobs:
       version_base: ${{ steps.version.outputs.version_base }}
       version_pkg: ${{ steps.version.outputs.version_pkg }}
     env:
-      TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      TAG_INPUT: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -53,12 +60,14 @@ jobs:
           default_nightly: true
           fetch_tags: false
 
-  # 把每个 Skill 打成 .tar.gz / .zip，用官方 actions/upload-artifact 上传。
+  # 把每个 Skill 打成 .tar.gz / .zip，上传到对应 Release 附件。
   release-assets:
     name: 上传 Skill 压缩包
     runs-on: ubuntu-26.04
     container: ghcr.io/dtapps/node/skill:26.14.0
     needs: version-gate
+    permissions:
+      contents: write
     env:
       TAG: ${{ needs['version-gate'].outputs.tag }}
       VERSION: ${{ needs['version-gate'].outputs.version }}
@@ -107,16 +116,20 @@ jobs:
               echo "::warning::未找到 zip，跳过 ${skill_name} 的 .zip"
             fi
           done
-      - name: 上传压缩包（同名覆盖）
+      # 作为版本附件上传到 Release；不传 name/body，保留 publish.yml 创建的标题与正文。
+      - name: 上传压缩包到 Release 附件
         if: steps.version.outputs.exists == 'true'
-        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        uses: softprops/action-gh-release@v3
         with:
-          name: ${{ needs['version-gate'].outputs.version }}
-          path: |
+          tag_name: ${{ needs['version-gate'].outputs.tag }}
+          files: |
             dist/skills/*.tar.gz
             dist/skills/*.zip
-          overwrite: true
-          if-no-files-found: warn
+          overwrite_files: true
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # 三个发布平台的 Token 合并成一次检查，供下游 job 用 if 跳过。
   publish-config:

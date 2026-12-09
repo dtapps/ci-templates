@@ -448,6 +448,21 @@
           - './skills-${VERSION}.tar.gz'
           - './skills-${VERSION}.zip'
 
+    # 发布完成后异步触发 Skill 发布流水线；失败不影响本次发布。
+    - name: 触发 Skill 发布
+      if: |
+        [ "$VERSION_EXISTS" != "true" ]
+      type: cnb:trigger
+      allowFailure: true
+      options:
+        token: $CNB_TOKEN
+        slug: ${CNB_REPO_SLUG}
+        event: api_trigger_skill
+        branch: ${CNB_BRANCH}
+        env:
+          version: ${VERSION}
+          tag: ${TAG}
+
 main:
   # 手动执行：version 由 .cnb/web_trigger.yml 的 inputs 表单注入。
   web_trigger_publish:

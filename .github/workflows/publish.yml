@@ -301,25 +301,10 @@ jobs:
           # npm pack --json 在新版输出「以包名为 key 的对象」，旧版是数组，两种都兼容。
           npm pack --dry-run --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const raw=JSON.parse(s);const j=Array.isArray(raw)?raw[0]:raw[Object.keys(raw)[0]];console.log("包内文件 "+j.files.length+" 个，共 "+j.size+" 字节")})'
 
-      - name: 创建 Release
-        if: needs.version-gate.outputs.exists != 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          # tag / prerelease / latest 全部来自插件输出（latest 由 version_type 分流得出）。
-          tag_name: ${{ needs.version-gate.outputs.tag }}
-          # 标题格式：CITemplates v1.2.3（正式版）/ CITemplates v1.2.3-rc.1（预发布）
-          name: CITemplates ${{ needs.version-gate.outputs.tag }}（${{ needs.version-gate.outputs.version_type }}）
-          prerelease: ${{ needs.version-gate.outputs.prerelease == 'true' }}
-          make_latest: ${{ needs.version-gate.outputs.latest }}
-          # 正文来自上面的 release-changelog-action
-          body_path: ${{ steps.changelog.outputs.body_file }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       # 把发布内容（package.json files 白名单：scripts + dist，加 npm 强制收录的
       # package.json / README.md / LICENSE）以及整个 skills/ 目录分别打包成 .tar.gz 和 .zip，
       # 文件名用项目名 + 版本号；skills 包用 skills-<版本号>。
-      # 工具缺失只告警；打包和上传失败都不让发布工作流异常。
+      # 工具缺失只告警；打包失败不让发布工作流异常。
       - name: 打包项目
         if: needs.version-gate.outputs.exists != 'true'
         continue-on-error: true
@@ -370,19 +355,27 @@ jobs:
           else
             echo "::warning::未找到 skills 目录，跳过 skills 压缩包"
           fi
-      - name: 上传压缩包
+      # 压缩包已生成，创建 Release 时一并作为版本附件上传。
+      - name: 创建 Release
         if: needs.version-gate.outputs.exists != 'true'
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: softprops/action-gh-release@v3
         with:
-          name: ci-templates-${{ needs.version-gate.outputs.version }}
-          path: |
+          # tag / prerelease / latest 全部来自插件输出（latest 由 version_type 分流得出）。
+          tag_name: ${{ needs.version-gate.outputs.tag }}
+          # 标题格式：CITemplates v1.2.3（正式版）/ CITemplates v1.2.3-rc.1（预发布）
+          name: CITemplates ${{ needs.version-gate.outputs.tag }}（${{ needs.version-gate.outputs.version_type }}）
+          prerelease: ${{ needs.version-gate.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.version-gate.outputs.latest }}
+          # 正文来自上面的 release-changelog-action
+          body_path: ${{ steps.changelog.outputs.body_file }}
+          # 版本附件：项目包与 skills 整包
+          files: |
             ci-templates-*.tar.gz
             ci-templates-*.zip
             skills-*.tar.gz
             skills-*.zip
-          overwrite: true
-          if-no-files-found: warn
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Release 已成功后再发布 npm；前面任一步失败都不会动制品库。
       - name: 发布到 GitHub Packages
@@ -426,7 +419,7 @@ jobs:
   publish-npm:
     needs: [version-gate, release]
     permissions:
-      contents: read
+      contents: write
       id-token: write
     uses: ./.github/workflows/publish-npm.yml
     with:
@@ -476,3 +469,13 @@ jobs:
           body_file: ${{ steps.changelog.outputs.body_file }} # 公告正文文件；通常取 release-changelog 的 `body_file` 输出
           category: General # `discussions` 模式的讨论分类名
           skip_versions: nightly # 逗号分隔的版本跳过正则；版本命中任一则跳过公告（正常退出不报错），如 `nightly`
+
+  # 触发 Skill 发布工作流；失败不影响主流程。
+  trigger-skill:
+    name: 触发 Skill 发布
+    needs: [version-gate, release]
+    if: needs.version-gate.outputs.exists != 'true'
+    uses: ./.github/workflows/skill.yml
+    with:
+      tag: ${{ needs.version-gate.outputs.tag }}
+    secrets: inherit
