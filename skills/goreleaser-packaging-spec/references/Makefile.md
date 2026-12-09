@@ -30,7 +30,7 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 # 各格式的包版本，规则集中写在这里，下游直接用变量：
 #   deb / rpm   ：- 换成 .。1.2.3-rc.1 → 1.2.3.rc.1
 #   apk         ：预发布后缀必须带数字，_rc1 / _beta1 / _alpha1；nightly 落成 _pre + 日期
-#   pkg.tar.zst ：pkgver 不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1
+#   pkg.tar.zst ：文件名版本不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1
 # 时间戳版（v20260101123456）没有连字符，不会被上面规则改写，各格式原样透传。
 GORELEASER_LINUX_DEB_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E 's/-/./g')
 GORELEASER_LINUX_RPM_VERSION = $(GORELEASER_LINUX_DEB_VERSION)

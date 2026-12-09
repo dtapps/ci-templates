@@ -112,6 +112,8 @@ nfpms:
       apk:
         file_name_template: '<APP>-{{ .Env.LINUX_APK_VERSION }}-linux-{{ .Arch }}'
       archlinux:
+        # nfpm 在 epoch 为空时会丢弃 arch 的预发布段；固定 epoch 1 让 RC 与正式版可区分（§3.2）。
+        epoch: '1'
         file_name_template: '<APP>-{{ .Env.LINUX_PACMAN_VERSION }}-linux-{{ .Arch }}'
     ids:
       - <APP>

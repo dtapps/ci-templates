@@ -104,13 +104,13 @@ description_en: "Extends the general packaging spec with fpk (fnOS) naming, vers
 - **文件名版本**：出现在 `<APP>-<...>-linux-<arch>` 里的串，每个格式一个变量（见下表与 §3.4）。
 - **包内版本**：写进包元数据的串，由打包工具从 `RawVersion` 自行转换，实现方不手写 `~`。
 
-| 格式        | 文件名版本   | 变量                              | 包内字段       | 依据                                                                                          |
-|-------------|--------------|-----------------------------------|----------------|-----------------------------------------------------------------------------------------------|
-| deb         | `1.2.3.rc.1` | `GORELEASER_LINUX_DEB_VERSION`    | `1.2.3~rc.1`   | dpkg 接受 `-`，但会当成 `debian_revision`，预发布反排在正式版之后；`~` 排在空串之前，排序正确 |
-| rpm         | `1.2.3.rc.1` | `GORELEASER_LINUX_RPM_VERSION`    | `1.2.3~rc.1`   | Version 里的 `-` 是 NEVRA 分隔符，原生禁止；nfpm 自动把 `-` 转 `~`                            |
-| apk         | `1.2.3_rc1`  | `GORELEASER_LINUX_APK_VERSION`    | 由 nfpm 生成   | apk 版本串的 `_` 后缀只认字母词 + 数字，写不下 `rc.1`；`-` 更是原生禁止，故单独一条规则       |
-| pkg.tar.zst | `1.2.3rc1`   | `GORELEASER_LINUX_PACMAN_VERSION` | `1.2.3rc1`     | pkgver 禁止 `-`；带点号的 `1.2.3.rc.1` 会被 vercmp 排到正式版之后，只能粘连                   |
-| fpk         | `1.2.3.rc.1` | `GORELEASER_LINUX_FPK_VERSION`    | `1.2.3-300001` | fnpack 只接受 `x.y.z[-整数]`，manifest 换算见 §3.3                                            |
+| 格式        | 文件名版本   | 变量                              | 包内字段       | 依据                                                                                                                                  |
+|-------------|--------------|-----------------------------------|----------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| deb         | `1.2.3.rc.1` | `GORELEASER_LINUX_DEB_VERSION`    | `1.2.3~rc.1`   | dpkg 接受 `-`，但会当成 `debian_revision`，预发布反排在正式版之后；`~` 排在空串之前，排序正确                                         |
+| rpm         | `1.2.3.rc.1` | `GORELEASER_LINUX_RPM_VERSION`    | `1.2.3~rc.1`   | Version 里的 `-` 是 NEVRA 分隔符，原生禁止；nfpm 自动把 `-` 转 `~`                                                                    |
+| apk         | `1.2.3_rc1`  | `GORELEASER_LINUX_APK_VERSION`    | 由 nfpm 生成   | apk 版本串的 `_` 后缀只认字母词 + 数字，写不下 `rc.1`；`-` 更是原生禁止，故单独一条规则                                               |
+| pkg.tar.zst | `1.2.3rc1`   | `GORELEASER_LINUX_PACMAN_VERSION` | `1:1.2.3rc.1`  | pkgver 禁止 `-`；nfpm 在 epoch 为空时会丢弃预发布段，故 `overrides.archlinux` 固定 `epoch: '1'`，预发布段保留且 vercmp 判定低于正式版 |
+| fpk         | `1.2.3.rc.1` | `GORELEASER_LINUX_FPK_VERSION`    | `1.2.3-300001` | fnpack 只接受 `x.y.z[-整数]`，manifest 换算见 §3.3                                                                                    |
 
 - 文件名里一律不出现 `~`（便于下载、比对、排错）；`~` 只出现在 deb / rpm 的包内字段。
 - 任何格式都不允许在配置或脚本里另写一套 `replace` / `tr` 规则，文件名版本只从 §3.4 的变量取。
@@ -129,6 +129,7 @@ description_en: "Extends the general packaging spec with fpk (fnOS) naming, vers
 规则：
 
 - rc / beta / alpha / nightly 走同一套规则，nightly 不是例外。
+- 表中 `pkg.tar.zst` 列是**文件名**版本（`1.2.3rc1`）；包内 pkgver 另带 epoch，形如 `1:1.2.3rc.1-1`，见 §4.1。
 - 时间戳版没有连字符，任何替换都不生效，各格式全部原样透传。
 - apk 与 deb / rpm 在同一个 `nfpms` 条目，但**文件名模板不共用**：apk 走 `overrides.apk.file_name_template`，版本取 `GORELEASER_LINUX_APK_VERSION`（`1.2.3_rc1`）；包内 pkgver 仍由 nfpm 按 tag 生成，见 §4.1 的说明。
 - 时间戳版不产出 fpk：manifest 必须是 `x.y.z[-整数]`，`20260101123456` 会被 fnpack 拒绝；该形态的产物集合（§4）不含 fpk，`SHA256SUMS` 按实际产物计算（§7）。
@@ -159,7 +160,7 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 #                 包内字段的 ~ 由 nfpm 从 .Version 自己转，这里只给文件名用的写法
 #   apk         ：_ 后缀只能是字母词 + 数字，点号只能跟在数字后。1.2.3-rc.1 → 1.2.3_rc1；
 #                 nightly 用预发布词 pre 承接日期，1.2.3-nightly.20260101 → 1.2.3_pre20260101
-#   pkg.tar.zst ：pkgver 不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1 / 1.2.3nightly20260101
+#   pkg.tar.zst ：文件名版本不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1 / 1.2.3nightly20260101
 #   fpk         ：文件名同 deb；manifest 只认 x.y.z[-整数]，由 package-fpk.sh 换算
 # 时间戳版（v20260101123456）没有连字符，上面四条规则都不会改它，各格式原样透传 20260101123456
 # （例外：fpk 的 manifest 不是 x.y.z 形态，package-fpk.sh 会直接报错，这一形态目前出不了 fpk）。
@@ -208,9 +209,9 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 
 - Linux 不单列更新程序产物：升级沿用原有安装格式（归档或对应系统的包），避免绕过包管理器的记录与校验。更新程序产物仅在 darwin、windows 列出。
 - 表中 `DebVersion` / `RpmVersion` / `ApkVersion` / `PacmanVersion` / `FpkVersion` 即 §3.4 的 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION` / `GORELEASER_LINUX_PACMAN_VERSION` / `GORELEASER_LINUX_FPK_VERSION`。
-- deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 只保留 semver 主版本段（`1.2.3-rc.1` → `1.2.3-1`，pkgrel 固定 `1`），预发布标识会丢失、与文件名不一致（nfpm 实测行为）；fpk（manifest）用 §3.3 的整数分段版本。
+- deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 带固定 epoch：`1:1.2.3rc.1-1`（epoch `1` + semver 主版本 + 预发布段，pkgrel 固定 `1`），预发布段保留、vercmp 判定低于正式版 `1:1.2.3-1`，字面与文件名不同；fpk（manifest）用 §3.3 的整数分段版本。
 - rpm / archlinux 与 deb 共用 `nfpms.scripts`（`postinstall` / `preremove`）；rpm 走 `%post` / `%preun`，archlinux 走 `.INSTALL`，脚本内文案是 deb 系，需要区分时用 `overrides.<format>.scripts` 另给。
-- archlinux（`pkg.tar.zst`）已开启，面向用 pacman 的 Arch 系发行版（Arch / Manjaro / EndeavourOS 等）；架构范围由 GoReleaser 按上游白名单过滤（Arch 官方仅 x86_64），本模板下产出 amd64 / arm64 两个架构，其余架构自动跳过、不报错；预发布版本的包内 pkgver 会塌成正式版。文件名走 `overrides.archlinux` 的 `LINUX_PACMAN_VERSION`。
+- archlinux（`pkg.tar.zst`）已开启，面向用 pacman 的 Arch 系发行版（Arch / Manjaro / EndeavourOS 等）；架构范围由 GoReleaser 按上游白名单过滤（Arch 官方仅 x86_64），本模板下产出 amd64 / arm64 两个架构，其余架构自动跳过、不报错；`overrides.archlinux` 固定 `epoch: '1'`，否则 nfpm 在 epoch 为空时会丢弃预发布段、使 RC 与正式版包内版本相同；epoch 恒定不可移除，否则新版本会被判定为降级。文件名走 `overrides.archlinux` 的 `LINUX_PACMAN_VERSION`。
 - apk 包内 pkgver 由 nfpm 从 tag 生成：正式版为 `1.2.3-r1`；预发布为 `1.2.3_rc.1-r1`，`_rc` 后带点号不符合 apk 版本语法（`_` 后缀后只能跟数字），apk 不校验包自身版本、仍可安装，但排序与比较语义不可靠。文件名已按 §3.3 修正为合法写法（`1.2.3_rc1`），问题只存在于包内 pkgver。
 
 ### 4.2 darwin（完整矩阵 4 项）
