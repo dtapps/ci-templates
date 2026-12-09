@@ -206,7 +206,7 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 
 - 表中 `DebVersion` / `RpmVersion` / `ApkVersion` / `PacmanVersion` / `FpkVersion` 即 §3.4 的 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION` / `GORELEASER_LINUX_PACMAN_VERSION` / `GORELEASER_LINUX_FPK_VERSION`。
 - deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 带固定 epoch：`1:1.2.3rc.1-1`（epoch `1` + semver 主版本 + 预发布段，pkgrel 固定 `1`），预发布段保留、vercmp 判定低于正式版 `1:1.2.3-1`，字面与文件名不同；fpk（manifest）用 §3.3 的整数分段版本。
-- rpm / archlinux 与 deb 共用 `nfpms.scripts`（`postinstall` / `preremove`）；rpm 走 `%post` / `%preun`，archlinux 走 `.INSTALL`，脚本内文案是 deb 系，需要区分时用 `overrides.<format>.scripts` 另给。
+- `nfpms.scripts` 只有一组（`preinstall` / `postinstall` / `preremove` / `postremove`），默认对 `formats` 里每个格式都生效：同一份文件分别写进 deb 的 `postinst` / `prerm`、rpm 的 `%post` / `%preun`、apk 的 `.post-install`、archlinux 的 `.INSTALL`（包装成 `post_install` 函数）。「共用」是默认行为而非可选项，代价是一份脚本要同时满足四家调用约定（deb 传 `configure`，rpm / apk 传升级前的旧版本号，arch 被包装成函数），并自行保证可重复执行。官方文档只把 `scripts` 标为 `(overridable)`，未声明跨格式共用、也未推荐 override；要让某个格式用独立脚本，用 `overrides.<format>.scripts`——它整体替换该格式的 `scripts` 块，不与 base 合并。
 - archlinux（`pkg.tar.zst`）已开启，面向用 pacman 的 Arch 系发行版（Arch / Manjaro / EndeavourOS 等）；架构范围由 GoReleaser 按上游白名单过滤（Arch 官方仅 x86_64），本模板下产出 amd64 / arm64 两个架构，其余架构自动跳过、不报错；`overrides.archlinux` 固定 `epoch: '1'`，否则 nfpm 在 epoch 为空时会丢弃预发布段、使 RC 与正式版包内版本相同；epoch 恒定不可移除，否则新版本会被判定为降级。文件名走 `overrides.archlinux` 的 `LINUX_PACMAN_VERSION`。
 - apk 包内 pkgver 由 nfpm 从 tag 生成：正式版为 `1.2.3-r1`；预发布为 `1.2.3_rc.1-r1`，`_rc` 后带点号不符合 apk 版本语法（`_` 后缀后只能跟数字），apk 不校验包自身版本、仍可安装，但排序与比较语义不可靠。文件名已按 §3.3 修正为合法写法（`1.2.3_rc1`），问题只存在于包内 pkgver。
 
