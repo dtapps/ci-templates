@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk、pkg.tar.zst、fpk（fnOS）与 windows 安装器。"
 
+display_name: "GoReleaser 打包规范（含 fpk）"
+
+display_name_en: "GoReleaser Packaging Spec (with fpk)"
+
+description_zh: "在通用打包规范基础上增加 fpk（fnOS）格式的命名、版本换算与完整性校验。"
+
+description_en: "Extends the general packaging spec with fpk (fnOS) naming, version mapping, and checksum rules."
+
 ---
 
 # GoReleaser 打包规范（含 fpk）

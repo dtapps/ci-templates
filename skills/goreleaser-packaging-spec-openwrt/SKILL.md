@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义 OpenWrt 平台的 GoReleaser 打包产物命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、ipk 与 apk。"
 
+display_name: "GoReleaser 打包规范（OpenWrt）"
+
+display_name_en: "GoReleaser Packaging Spec (OpenWrt)"
+
+description_zh: "面向 OpenWrt 平台，定义 ipk / apk 等 GoReleaser 打包产物的命名、版本与校验约定。"
+
+description_en: "Defines GoReleaser artifact naming, versioning, and checksums for OpenWrt, including ipk and apk."
+
 ---
 
 # GoReleaser 打包规范（OpenWrt）

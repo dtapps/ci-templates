@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk、pkg.tar.zst 与 windows 安装器。"
 
+display_name: "GoReleaser 打包规范"
+
+display_name_en: "GoReleaser Packaging Spec"
+
+description_zh: "定义 GoReleaser 打包产物的命名模板、版本写法与完整性校验，覆盖归档、deb/rpm/apk 等 Linux 包格式与 windows 安装器。"
+
+description_en: "Defines GoReleaser artifact naming, versioning, and checksums for archives, deb/rpm/apk packages, and the Windows installer."
+
 ---
 
 # GoReleaser 打包规范

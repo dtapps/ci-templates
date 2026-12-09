@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖 linux、darwin、windows 全部受支持架构，以及归档、deb、rpm、apk、pkg.tar.zst 与 windows 安装器。"
 
+display_name: "GoReleaser 打包规范（全部架构）"
+
+display_name_en: "GoReleaser Packaging Spec (All Architectures)"
+
+description_zh: "覆盖 Go 工具链支持的全部 linux/darwin/windows 架构，定义 GoReleaser 产物命名、版本与完整性校验。"
+
+description_en: "Covers every linux/darwin/windows architecture supported by the Go toolchain, defining GoReleaser artifact naming, versioning, and checksums."
+
 ---
 
 # GoReleaser 打包规范（全部架构）

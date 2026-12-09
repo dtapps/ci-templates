@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义仅 Linux 平台、覆盖 Go 工具链支持的全部 Linux 架构的 GoReleaser 打包产物命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk 与 pkg.tar.zst。"
 
+display_name: "GoReleaser 打包规范（仅 Linux，全部架构）"
+
+display_name_en: "GoReleaser Packaging Spec (Linux Only, All Architectures)"
+
+description_zh: "覆盖 Go 工具链支持的全部 Linux 架构，定义 GoReleaser 产物命名、版本与校验约定。"
+
+description_en: "Covers every Linux architecture supported by the Go toolchain, defining GoReleaser artifact naming, versioning, and checksums."
+
 ---
 
 # GoReleaser 打包规范（仅 Linux，全部架构）

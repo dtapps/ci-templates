@@ -14,6 +14,14 @@ license: MIT
 
 description: "面向 Golang 项目，定义不含 Linux 平台的 GoReleaser 打包产物命名模板、版本写法与完整性校验，作为对外契约；覆盖 darwin / windows 归档与 windows 安装器。"
 
+display_name: "GoReleaser 打包规范（不含 Linux）"
+
+display_name_en: "GoReleaser Packaging Spec (Non-Linux)"
+
+description_zh: "面向 darwin / windows 的 GoReleaser 产物命名、版本写法与完整性校验。"
+
+description_en: "Defines GoReleaser artifact naming, versioning, and checksums for darwin and windows."
+
 ---
 
 # GoReleaser 打包规范（不含 Linux）
