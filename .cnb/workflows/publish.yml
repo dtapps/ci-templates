@@ -411,27 +411,9 @@
         fi
 
         # 归档前把每个 skill 的 frontmatter version 同步为本次发布版本。
-        skills_version_synced=0
-        for skill_file in skills/*/SKILL.md; do
-          [ -f "$skill_file" ] || continue
-          if [ "$(head -n 1 "$skill_file")" != "---" ]; then
-            echo "错误：${skill_file} 缺少 frontmatter"
-            exit 1
-          fi
-          version_count="$(grep -c '^version:' "$skill_file" || true)"
-          if [ "$version_count" -ne 1 ]; then
-            echo "错误：${skill_file} 必须且只能包含一个 frontmatter version 字段"
-            exit 1
-          fi
-          sed -i.bak -E "s/^version:.*/version: \"${VERSION}\"/" "$skill_file"
-          rm -f "${skill_file}.bak"
-          if ! grep -q "^version: \"${VERSION}\"$" "$skill_file"; then
-            echo "错误：${skill_file} 同步 Skill 版本失败"
-            exit 1
-          fi
-          skills_version_synced=1
-        done
-        if [ "$skills_version_synced" -ne 1 ]; then
+        if ls skills/*/SKILL.md >/dev/null 2>&1; then
+          bash scripts/ci/sync-skill-version.sh "$VERSION"
+        else
           echo "未找到 skills/*/SKILL.md，跳过版本同步"
         fi
 
@@ -451,21 +433,7 @@
           echo "未找到 skills 目录，跳过 skills 压缩包"
         fi
 
-    # 插件上传不支持覆盖同名附件，先删再传；首次发布无匹配附件时允许失败。
-    - name: 删除同名旧附件
-      if: |
-        [ "$VERSION_EXISTS" != "true" ]
-      image: cnbcool/attachments:latest
-      allowFailure: true
-      settings:
-        type: DELETE
-        tag: $TAG
-        attachments:
-          - './ci-templates-${VERSION}.tar.gz'
-          - './ci-templates-${VERSION}.zip'
-          - './skills-${VERSION}.tar.gz'
-          - './skills-${VERSION}.zip'
-
+    # 只上传、不做 DELETE：同版本不会重发，需要重发时先删除版本。
     - name: 上传压缩包到 Release
       if: |
         [ "$VERSION_EXISTS" != "true" ]

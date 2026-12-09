@@ -80,6 +80,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs['version-gate'].outputs.tag }}
+      - name: 同步 Skill 版本
+        if: steps.version.outputs.exists == 'true'
+        run: bash scripts/ci/sync-skill-version.sh "$VERSION"
       - name: 打包 Skill
         if: steps.version.outputs.exists == 'true'
         run: |
@@ -170,23 +173,7 @@ jobs:
           skillhub --help
       # version 是去掉 v 前缀的包版本号，逐个 Skill 写入 SKILL.md。
       - name: 同步 Skill 版本
-        run: |
-          for skill_dir in $SKILL_DIRS; do
-            skill_file="$skill_dir/SKILL.md"
-            if [ "$(head -n 1 "$skill_file")" != "---" ]; then
-              echo "::error::$skill_file 缺少 frontmatter"
-              exit 1
-            fi
-            if [ "$(grep -c '^version:' "$skill_file")" -ne 1 ]; then
-              echo "::error::$skill_file 必须且只能包含一个 version 字段"
-              exit 1
-            fi
-            sed -i -E "s/^version:.*/version: '${VERSION}'/" "$skill_file"
-            if ! grep -q "^version: '${VERSION}'$" "$skill_file"; then
-              echo "::error::$skill_file 同步 version 失败"
-              exit 1
-            fi
-          done
+        run: bash scripts/ci/sync-skill-version.sh "$VERSION" $SKILL_DIRS
       - name: 登录 SkillHub
         env:
           SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
@@ -245,30 +232,22 @@ jobs:
       # 逐个 Skill 同步 version，并把 dir / slug / displayName 写进临时表格供发布步骤读取。
       - name: 同步 Skill 版本
         run: |
+          set -euo pipefail
+          bash scripts/ci/sync-skill-version.sh "$VERSION" $SKILL_DIRS
           skills_table="$RUNNER_TEMP/skills.tsv"
           echo "SKILLS_TABLE=$skills_table" >> "$GITHUB_ENV"
           : > "$skills_table"
           for skill_dir in $SKILL_DIRS; do
             skill_file="$skill_dir/SKILL.md"
-            if [ "$(head -n 1 "$skill_file")" != "---" ]; then
-              echo "::error::$skill_file 缺少 frontmatter"
-              exit 1
-            fi
-            if [ "$(grep -c '^version:' "$skill_file")" -ne 1 ] || \
-               [ "$(grep -c '^slug:' "$skill_file")" -ne 1 ] || \
+            if [ "$(grep -c '^slug:' "$skill_file")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "$skill_file")" -ne 1 ]; then
-              echo "::error::$skill_file 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "::error::$skill_file 必须且只能包含 slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "$skill_file" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "$skill_file" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "$skill_slug" ] || [ -z "$skill_name" ]; then
               echo "::error::无法从 $skill_file 提取 slug 或 displayName"
-              exit 1
-            fi
-            sed -i -E "s/^version:.*/version: '${VERSION}'/" "$skill_file"
-            if ! grep -q "^version: '${VERSION}'$" "$skill_file"; then
-              echo "::error::$skill_file 同步 version 失败"
               exit 1
             fi
             printf '%s\t%s\t%s\n' "$skill_dir" "$skill_slug" "$skill_name" >> "$skills_table"
@@ -341,30 +320,22 @@ jobs:
       # 逐个 Skill 同步 version，并把 dir / slug / displayName 写进临时表格供发布步骤读取。
       - name: 同步 Skill 版本
         run: |
+          set -euo pipefail
+          bash scripts/ci/sync-skill-version.sh "$VERSION" $SKILL_DIRS
           skills_table="$RUNNER_TEMP/skills.tsv"
           echo "SKILLS_TABLE=$skills_table" >> "$GITHUB_ENV"
           : > "$skills_table"
           for skill_dir in $SKILL_DIRS; do
             skill_file="$skill_dir/SKILL.md"
-            if [ "$(head -n 1 "$skill_file")" != "---" ]; then
-              echo "::error::$skill_file 缺少 frontmatter"
-              exit 1
-            fi
-            if [ "$(grep -c '^version:' "$skill_file")" -ne 1 ] || \
-               [ "$(grep -c '^slug:' "$skill_file")" -ne 1 ] || \
+            if [ "$(grep -c '^slug:' "$skill_file")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "$skill_file")" -ne 1 ]; then
-              echo "::error::$skill_file 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "::error::$skill_file 必须且只能包含 slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "$skill_file" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "$skill_file" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "$skill_slug" ] || [ -z "$skill_name" ]; then
               echo "::error::无法从 $skill_file 提取 slug 或 displayName"
-              exit 1
-            fi
-            sed -i -E "s/^version:.*/version: '${VERSION}'/" "$skill_file"
-            if ! grep -q "^version: '${VERSION}'$" "$skill_file"; then
-              echo "::error::$skill_file 同步 version 失败"
               exit 1
             fi
             printf '%s\t%s\t%s\n' "$skill_dir" "$skill_slug" "$skill_name" >> "$skills_table"

@@ -349,26 +349,9 @@ jobs:
           fi
 
           # 归档前把每个 skill 的 frontmatter version 同步为本次发布版本。
-          skills_version_synced=0
-          for skill_file in skills/*/SKILL.md; do
-            [ -f "$skill_file" ] || continue
-            if [ "$(head -n 1 "$skill_file")" != "---" ]; then
-              echo "::error::$skill_file 缺少 frontmatter"
-              exit 1
-            fi
-            version_count="$(grep -c '^version:' "$skill_file" || true)"
-            if [ "$version_count" -ne 1 ]; then
-              echo "::error::$skill_file 必须且只能包含一个 version 字段"
-              exit 1
-            fi
-            sed -i -E "s/^version:.*/version: '${VERSION}'/" "$skill_file"
-            if ! grep -q "^version: '${VERSION}'$" "$skill_file"; then
-              echo "::error::$skill_file 同步 version 失败"
-              exit 1
-            fi
-            skills_version_synced=1
-          done
-          if [ "$skills_version_synced" -ne 1 ]; then
+          if ls skills/*/SKILL.md >/dev/null 2>&1; then
+            bash scripts/ci/sync-skill-version.sh "$VERSION"
+          else
             echo "::warning::未找到 skills/*/SKILL.md，跳过版本同步"
           fi
 

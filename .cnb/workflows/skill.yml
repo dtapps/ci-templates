@@ -170,20 +170,7 @@
         allowFailure: true
         script: |
           set -eu
-          skill_version="${INTERIOR_VERSION_NUMBER}"
-          for skill_dir in ${SKILL_DIRS}; do
-            skill_file="${skill_dir}/SKILL.md"
-            if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ]; then
-              echo "错误：${skill_file} 必须且只能包含一个 frontmatter version 字段"
-              exit 1
-            fi
-            sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
-            rm -f "${skill_file}.bak"
-            if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "错误：${skill_file} 同步 Skill 版本失败"
-              exit 1
-            fi
-          done
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
 
       - name: 登录 SkillHub
         if: |
@@ -262,26 +249,19 @@
         allowFailure: true
         script: |
           set -eu
-          skill_version="${INTERIOR_VERSION_NUMBER}"
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
           : > "${SKILLS_TABLE}"
           for skill_dir in ${SKILL_DIRS}; do
             skill_file="${skill_dir}/SKILL.md"
-            if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ] || \
-               [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
+            if [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
-              echo "错误：${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "错误：${skill_file} 必须且只能包含 slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "${skill_slug}" ] || [ -z "${skill_name}" ]; then
               echo "错误：无法从 ${skill_file} 提取 slug 或 displayName"
-              exit 1
-            fi
-            sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
-            rm -f "${skill_file}.bak"
-            if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "错误：${skill_file} 同步 Skill 版本失败"
               exit 1
             fi
             printf '%s\t%s\t%s\n' "${skill_dir}" "${skill_slug}" "${skill_name}" >> "${SKILLS_TABLE}"
@@ -384,26 +364,19 @@
         allowFailure: true
         script: |
           set -eu
-          skill_version="${INTERIOR_VERSION_NUMBER}"
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
           : > "${SKILLS_TABLE}"
           for skill_dir in ${SKILL_DIRS}; do
             skill_file="${skill_dir}/SKILL.md"
-            if [ "$(grep -c '^version:' "${skill_file}")" -ne 1 ] || \
-               [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
+            if [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
-              echo "错误：${skill_file} 必须且只能包含 version、slug 和 displayName 各一个 frontmatter 字段"
+              echo "错误：${skill_file} 必须且只能包含 slug 和 displayName 各一个 frontmatter 字段"
               exit 1
             fi
             skill_slug="$(sed -n 's/^slug:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             skill_name="$(sed -n 's/^displayName:[[:space:]]*//p' "${skill_file}" | sed "s/^[\"']//; s/[\"']$//")"
             if [ -z "${skill_slug}" ] || [ -z "${skill_name}" ]; then
               echo "错误：无法从 ${skill_file} 提取 slug 或 displayName"
-              exit 1
-            fi
-            sed -i.bak -E "s/^version:.*/version: \"${skill_version}\"/" "${skill_file}"
-            rm -f "${skill_file}.bak"
-            if ! grep -q "^version: \"${skill_version}\"$" "${skill_file}"; then
-              echo "错误：${skill_file} 同步 Skill 版本失败"
               exit 1
             fi
             printf '%s\t%s\t%s\n' "${skill_dir}" "${skill_slug}" "${skill_name}" >> "${SKILLS_TABLE}"
@@ -447,7 +420,7 @@
           done < "${SKILLS_TABLE}"
 
   # 把每个 Skill 打成 .tar.gz / .zip，用官方 attachments 插件上传到对应 Release。
-  # Release 不存在时跳过；插件上传不支持覆盖，先按版本号删掉同名旧附件再传。
+  # Release 不存在时跳过；只上传，不做 DELETE（同版本不会重发，需要重发时先删除版本）。
   - name: 上传 Skill 压缩包到 Release
     runner:
       tags: cnb:arch:amd64
@@ -503,18 +476,6 @@
               echo "未找到 zip，跳过 ${skill_name} 的 .zip"
             fi
           done
-      # 插件 DELETE 在没有匹配附件时会报错，首次发布允许失败
-      - name: 删除同名旧附件
-        if: |
-          [ "$RELEASE_EXISTS" = "true" ]
-        image: cnbcool/attachments:latest
-        allowFailure: true
-        settings:
-          type: DELETE
-          tag: ${INTERIOR_VERSION}
-          attachments:
-            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.tar.gz'
-            - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.zip'
       - name: 上传压缩包到 Release
         if: |
           [ "$RELEASE_EXISTS" = "true" ]
