@@ -1,4 +1,5 @@
 # GoReleaser 打包配置示例（OpenWrt：归档 + ipk + apk）。
+# 模板名：GoReleaser 打包规范（OpenWrt）（goreleaser-packaging-spec-openwrt）
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
@@ -50,6 +51,25 @@ archives:
     formats:
       - tar.gz
     name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-{{ .Arch }}'
+
+# UPX 默认关闭：make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true。
+# 当前模板只构建 Linux；darwin / windows 不在本模板范围内。
+upx:
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "default") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "1") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: '1'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "9") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: '9'
+  - enabled: '{{ and (eq .Env.UPX_LINUX_ENABLED "true") (eq .Env.UPX_LEVEL "best") }}'
+    goos: [linux]
+    goarch: [amd64, arm64]
+    compress: best
 
 nfpms:
   - id: <APP>-openwrt

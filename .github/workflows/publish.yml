@@ -317,7 +317,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # 把发布内容（package.json files 白名单：scripts + dist，加 npm 强制收录的
-      # package.json / README.md / LICENSE）打包成 .tar.gz 和 .zip，文件名用项目名 + 版本号。
+      # package.json / README.md / LICENSE）以及整个 skills/ 目录分别打包成 .tar.gz 和 .zip，
+      # 文件名用项目名 + 版本号；skills 包用 skills-<版本号>。
       # 工具缺失只告警；打包和上传失败都不让发布工作流异常。
       - name: 打包项目
         if: needs.version-gate.outputs.exists != 'true'
@@ -346,6 +347,46 @@ jobs:
           else
             echo "::warning::未找到 zip，跳过 .zip"
           fi
+
+          # 归档前把每个 skill 的 frontmatter version 同步为本次发布版本。
+          skills_version_synced=0
+          for skill_file in skills/*/SKILL.md; do
+            [ -f "$skill_file" ] || continue
+            if [ "$(head -n 1 "$skill_file")" != "---" ]; then
+              echo "::error::$skill_file 缺少 frontmatter"
+              exit 1
+            fi
+            version_count="$(grep -c '^version:' "$skill_file" || true)"
+            if [ "$version_count" -ne 1 ]; then
+              echo "::error::$skill_file 必须且只能包含一个 version 字段"
+              exit 1
+            fi
+            sed -i -E "s/^version:.*/version: '${VERSION}'/" "$skill_file"
+            if ! grep -q "^version: '${VERSION}'$" "$skill_file"; then
+              echo "::error::$skill_file 同步 version 失败"
+              exit 1
+            fi
+            skills_version_synced=1
+          done
+          if [ "$skills_version_synced" -ne 1 ]; then
+            echo "::warning::未找到 skills/*/SKILL.md，跳过版本同步"
+          fi
+
+          skills_base="skills-${VERSION}"
+          if [ -d skills ]; then
+            if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+              tar -czf "${skills_base}.tar.gz" skills
+            else
+              echo "::warning::未找到 tar/gzip，跳过 skills .tar.gz"
+            fi
+            if command -v zip >/dev/null 2>&1; then
+              zip -qr "${skills_base}.zip" skills
+            else
+              echo "::warning::未找到 zip，跳过 skills .zip"
+            fi
+          else
+            echo "::warning::未找到 skills 目录，跳过 skills 压缩包"
+          fi
       - name: 上传压缩包
         if: needs.version-gate.outputs.exists != 'true'
         continue-on-error: true
@@ -355,6 +396,8 @@ jobs:
           path: |
             ci-templates-*.tar.gz
             ci-templates-*.zip
+            skills-*.tar.gz
+            skills-*.zip
           overwrite: true
           if-no-files-found: warn
 

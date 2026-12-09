@@ -8,17 +8,23 @@ displayName: GoReleaser 打包规范（含 fpk）
 
 version: '1.0.0'
 
-summary: GoReleaser 打包产物的命名、版本与校验规格，包含 fpk 格式。
+summary: 面向 Golang 项目的 GoReleaser 打包产物命名、版本与校验规格，包含 fpk 格式。
 
 license: MIT
 
-description: "定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk、pkg.tar.zst、fpk（fnOS）与 windows 安装器。"
+description: "面向 Golang 项目，定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与完整性校验，作为对外契约；覆盖归档、deb、rpm、apk、pkg.tar.zst、fpk（fnOS）与 windows 安装器。"
 
 ---
 
 # GoReleaser 打包规范（含 fpk）
 
+> 适用范围：本规范**仅用于 Golang（Go）项目**，不是通用打包规范；非 Go 项目不适用。
+>
 > 本文档为打包产物的实现规格。任何 AI 在实现或修改打包流程前，必须先完整读取本文档，并严格遵循其中的命名、版本与校验规则。偏离即视为错误实现。
+
+## 模板标识
+
+本 SKILL 对应的 `goreleaser.yaml` 模板名为：**GoReleaser 打包规范（含 fpk）（goreleaser-packaging-spec-with-fpk）**。项目落地时必须在 `.goreleaser.yaml` 头部注释原样保留该名字，格式为 `displayName（name/slug）`；不得省略，否则后续无法追溯原始模板。
 
 ## 附带资源
 
@@ -246,3 +252,13 @@ BUILD_TIME
 - 签名文件（若有）独立于产物计数，不计入总数。
 - 可选产物（§6）不计入产物总数；若产出，应一并纳入 `SHA256SUMS`。
 - 判定发布是否完整，以本次声明的平台集合 P 与格式集合为基准（§1.4、§2、§4），不以完整矩阵为基准。
+
+## 8. UPX 压缩（可选）
+
+8.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED=false`。开启用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；未开启时产物与未压缩构建一致。
+
+8.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
+
+8.3 平台范围与开关：`<APP>` 与 `<APP>-fpk` 两条 build 都只覆盖 `linux/amd64`、`linux/arm64`，对应 `GORELEASER_UPX_LINUX_ENABLED`；darwin / windows 不在本模板范围内。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
+
+8.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_LINUX_ENABLED` / `UPX_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_LINUX_ENABLED` / `.Env.UPX_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。

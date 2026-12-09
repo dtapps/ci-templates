@@ -1,4 +1,5 @@
 # GoReleaser 打包配置示例（不含 Linux：只出 darwin / windows 归档）。
+# 模板名：GoReleaser 打包规范（不含 Linux）（goreleaser-packaging-spec-non-linux）
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
@@ -48,6 +49,41 @@ archives:
     formats:
       - zip
     name_template: '<APP>-{{ .Env.RAW_VERSION }}-{{ .Os }}-{{ .Arch }}'
+
+# UPX 默认关闭：make goreleaser-release GORELEASER_UPX_WINDOWS_ENABLED=true。
+# 平台独立开关：GORELEASER_UPX_WINDOWS_ENABLED / GORELEASER_UPX_DARWIN_ENABLED，默认全部关闭；
+# darwin 出于稳定与安全考虑默认关闭。
+upx:
+  - enabled: '{{ and (eq .Env.UPX_WINDOWS_ENABLED "true") (eq .Env.UPX_WINDOWS_LEVEL "default") }}'
+    goos: [windows]
+    goarch: [amd64, arm64]
+  - enabled: '{{ and (eq .Env.UPX_WINDOWS_ENABLED "true") (eq .Env.UPX_WINDOWS_LEVEL "1") }}'
+    goos: [windows]
+    goarch: [amd64, arm64]
+    compress: '1'
+  - enabled: '{{ and (eq .Env.UPX_WINDOWS_ENABLED "true") (eq .Env.UPX_WINDOWS_LEVEL "9") }}'
+    goos: [windows]
+    goarch: [amd64, arm64]
+    compress: '9'
+  - enabled: '{{ and (eq .Env.UPX_WINDOWS_ENABLED "true") (eq .Env.UPX_WINDOWS_LEVEL "best") }}'
+    goos: [windows]
+    goarch: [amd64, arm64]
+    compress: best
+  - enabled: '{{ and (eq .Env.UPX_DARWIN_ENABLED "true") (eq .Env.UPX_DARWIN_LEVEL "default") }}'
+    goos: [darwin]
+    goarch: [amd64, arm64]
+  - enabled: '{{ and (eq .Env.UPX_DARWIN_ENABLED "true") (eq .Env.UPX_DARWIN_LEVEL "1") }}'
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    compress: '1'
+  - enabled: '{{ and (eq .Env.UPX_DARWIN_ENABLED "true") (eq .Env.UPX_DARWIN_LEVEL "9") }}'
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    compress: '9'
+  - enabled: '{{ and (eq .Env.UPX_DARWIN_ENABLED "true") (eq .Env.UPX_DARWIN_LEVEL "best") }}'
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    compress: best
 
 # Release 由现有流水线创建，这里只产出 dist/ 下的构建产物。
 release:
