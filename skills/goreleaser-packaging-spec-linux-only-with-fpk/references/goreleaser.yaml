@@ -5,10 +5,9 @@
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 按项目改 main 路径与 ldflags 里的包路径（示例用 example.com/<APP>）。
 #   3. deb / rpm / apk 的文件名版本只从 Makefile 注入的 LINUX_DEB_VERSION / LINUX_RPM_VERSION /
-#      LINUX_APK_VERSION 取，不在这里做替换。
+#      LINUX_APK_VERSION / LINUX_PACMAN_VERSION 取，不在这里做替换。
 #   4. fpk 由外部 scripts/package-fpk.sh 生成，本文件只负责构建 <APP>-fpk 变体二进制。
-#   5. archlinux（pkg.tar.zst）非必要不推荐开启（原因见 spec §4.1）；确需开启时在 formats
-#      里追加 archlinux，并补 overrides.archlinux 用 LINUX_PACMAN_VERSION。
+#   5. archlinux（pkg.tar.zst）已开启：架构范围由 GoReleaser 按上游白名单过滤（spec §4.1）。
 
 version: 2
 
@@ -18,7 +17,7 @@ project_name: <APP>
 snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
-# 只对可被 GoReleaser 看到的产物（deb / rpm / apk）生成校验；fpk 由 package-fpk.sh 打包后追加到同一份 SHA256SUMS。
+# 只对可被 GoReleaser 看到的产物（deb / rpm / apk / pkg.tar.zst）生成校验；fpk 由 package-fpk.sh 打包后追加到同一份 SHA256SUMS。
 checksum:
   name_template: SHA256SUMS
   ids:
@@ -93,7 +92,7 @@ nfpms:
     license: MIT
     section: default
     priority: optional
-    # 命名：deb 用 DebVersion，rpm 用 RpmVersion，apk 用 ApkVersion（spec §4.1）。模板里写的是 Makefile 的
+    # 命名：deb 用 DebVersion，rpm 用 RpmVersion，archlinux 用 PacmanVersion，apk 用 ApkVersion（spec §4.1）。模板里写的是 Makefile 的
     # GORELEASER_ENV 注入后的环境变量名（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
     # 注意是 LINUX_DEB_VERSION，不是 GORELEASER_LINUX_DEB_VERSION；写错会在渲染时报 map has no entry for key。
     file_name_template: '<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
@@ -102,12 +101,15 @@ nfpms:
         file_name_template: '<APP>-{{ .Env.LINUX_RPM_VERSION }}-linux-{{ .Arch }}'
       apk:
         file_name_template: '<APP>-{{ .Env.LINUX_APK_VERSION }}-linux-{{ .Arch }}'
+      archlinux:
+        file_name_template: '<APP>-{{ .Env.LINUX_PACMAN_VERSION }}-linux-{{ .Arch }}'
     ids:
       - <APP>
     formats:
       - deb
       - rpm
       - apk
+      - archlinux
     bindir: /usr/bin
     release: '1'
     scripts:
