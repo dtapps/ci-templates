@@ -144,11 +144,12 @@ case "$fnpack_build_help" in
   *) nosign_supported=0 ;;
 esac
 
-# 版本由 Makefile 的 GORELEASER_ENV 统一传入（RAW_VERSION = 去 v 的 RawVersion）。
+# 版本只来自 Makefile 的 GORELEASER_ENV（RAW_VERSION = 去 v 的 RawVersion）。
+# 缺变量直接失败，不在脚本里用 git describe 另算一份，避免与 Makefile 的定义分叉。
 tag="${GORELEASER_CURRENT_TAG:-}"
 version="${RAW_VERSION:-}"
 if [ -z "$version" ]; then
-  [ -n "$tag" ] || tag=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+  [ -n "$tag" ] || die "缺少 RAW_VERSION（由 Makefile 的 GORELEASER_ENV 注入）或 GORELEASER_CURRENT_TAG"
   version=$(printf '%s' "$tag" | sed 's|^refs/tags/||; s|^v||')
 fi
 tag=$(printf '%s' "${tag:-v${version}}" | sed 's|^refs/tags/||')
