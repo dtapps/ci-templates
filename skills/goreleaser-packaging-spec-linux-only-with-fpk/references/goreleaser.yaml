@@ -17,10 +17,11 @@ project_name: <APP>
 snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
-# 只对可被 GoReleaser 看到的产物（deb / rpm / apk / pkg.tar.zst）生成校验；fpk 由 package-fpk.sh 打包后追加到同一份 SHA256SUMS。
+# 只对可被 GoReleaser 看到的产物（归档 + deb / rpm / apk / pkg.tar.zst）生成校验；fpk 由 package-fpk.sh 打包后追加到同一份 SHA256SUMS。
 checksum:
   name_template: SHA256SUMS
   ids:
+    - <APP>-archive
     - <APP>-linux
 
 builds:
@@ -63,6 +64,16 @@ builds:
       - -s -w
       - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
         }}{{ end }}'
+
+# 归档命名：<APP>-<RawVersion>-linux-<arch>.tar.gz（spec §4.1）。
+# RawVersion 保留连字符，这里不做替换；fpk 变体二进制不进归档，由 package-fpk.sh 单独打包成 .fpk。
+archives:
+  - id: <APP>-archive
+    ids:
+      - <APP>
+    formats:
+      - tar.gz
+    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-{{ .Arch }}'
 
 # UPX 默认关闭：make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true。
 # 当前模板只构建 Linux；darwin / windows 不在本模板范围内。

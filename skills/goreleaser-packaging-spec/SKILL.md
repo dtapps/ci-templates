@@ -39,7 +39,7 @@ description_en: "Defines GoReleaser artifact naming, versioning, and checksums f
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
 - `scripts/postinstall.sh` / `scripts/preremove.sh`：deb 安装后 / 卸载前脚本，由 `nfpms.scripts` 引用。替换 `<APP>`、按需增删 systemd 段后即可用。
-- `references/goreleaser.yaml`：GoReleaser 配置模板，含 deb / rpm / apk（`nfpms`）与 `checksum`；pkg.tar.zst 的架构范围由 GoReleaser 按上游白名单过滤，见 §4.1。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含 linux / darwin / windows 三平台归档（`archives`）、deb / rpm / apk / pkg.tar.zst（`nfpms`）与 `checksum`；pkg.tar.zst 的架构范围由 GoReleaser 按上游白名单过滤，见 §4.1。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
 - `references/Makefile.md`：Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含 §3.4 版本变量块（必须原样保留）与 `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `APP_NAME` 后即可用。扩展点：`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数；新增包格式按 deb 写法加 `GORELEASER_LINUX_<FORMAT>_VERSION` 并加入 `GORELEASER_ENV`。
 - 两者需保持口径一致：deb / rpm / apk 的文件名版本分别只来自 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION`；产物前缀与 `APP_NAME` 一致；`nfpms.scripts` 指向 `scripts/postinstall.sh` / `scripts/preremove.sh`。
 
@@ -248,10 +248,10 @@ BUILD_TIME
 
 ## 7. UPX 压缩（可选）
 
-7.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED=false`。开启用 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；未开启时产物与未压缩构建一致。
+7.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 默认均为 false。按平台单独开启，例如 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`；darwin 出于稳定与安全考虑保持默认关闭。
 
 7.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 
-7.3 平台范围与开关：本变体只构建 Linux，对应 `GORELEASER_UPX_LINUX_ENABLED`；darwin / windows 不在本模板范围内。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
+7.3 平台范围与开关：本变体覆盖 linux / darwin / windows 三个平台，分别由 `GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 控制；darwin 默认关闭，确认目标 macOS 可运行后再开启。GoReleaser 在 PATH 中找不到 `upx` 时会自动跳过（不算失败）；开启前必须验证压缩后的二进制在目标系统可运行。
 
-7.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_LINUX_ENABLED` / `UPX_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_LINUX_ENABLED` / `.Env.UPX_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。
+7.4 等级变量与校验：等级由 Makefile 计算后注入 `GORELEASER_ENV`：`UPX_LINUX_ENABLED` / `UPX_LEVEL` / `UPX_WINDOWS_ENABLED` / `UPX_WINDOWS_LEVEL` / `UPX_DARWIN_ENABLED` / `UPX_DARWIN_LEVEL`（去掉 `GORELEASER_` 前缀）；配置里按档位用固定 `compress` 条目，`default` 条目省略 `compress`，靠 `enabled` 模板选择。模板里只能写 `.Env.UPX_LINUX_ENABLED` / `.Env.UPX_LEVEL` / `.Env.UPX_WINDOWS_ENABLED` / `.Env.UPX_WINDOWS_LEVEL` / `.Env.UPX_DARWIN_ENABLED` / `.Env.UPX_DARWIN_LEVEL`，不得写带 `GORELEASER_` 前缀的名字；改完必须核对 `GORELEASER_ENV` 的 `KEY=` 集合与所有 `.Env.<KEY>` 引用的差集为 0。

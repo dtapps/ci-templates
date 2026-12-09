@@ -75,8 +75,8 @@ GORELEASER_EXTRA_ARGS ?=
 FPK_ARCHS ?=
 
 # ===== 打包目标 =====
-# 先由 goreleaser 出 deb 等产物，再调用 scripts/package-fpk.sh 补 fpk 并追加 SHA256SUMS。
-# --skip=validate,archive：tag 创建前构建需跳过 validate；只出 deb/fpk 时跳过内置归档。
+# 先由 goreleaser 出归档与 deb 等产物，再调用 scripts/package-fpk.sh 补 fpk 并追加 SHA256SUMS。
+# --skip=validate：tag 创建前构建需跳过 validate。归档与 deb / rpm / apk / pkg.tar.zst 都是产物，不能跳过。
 # APP_NAME 通过命令行前缀传给脚本，脚本据此定位 dist 下 <APP>-fpk 变体二进制。
 
 .PHONY: goreleaser-snapshot goreleaser-release
@@ -84,11 +84,11 @@ FPK_ARCHS ?=
 # 快照构建（无需 tag）
 goreleaser-snapshot: GORELEASER_UPX_AUTO_LEVEL = 1
 goreleaser-snapshot:
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --snapshot --clean --skip=validate,archive $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --snapshot --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) $(FPK_EXTRA_ENV) APP_NAME='$(APP_NAME)' sh scripts/package-fpk.sh $(FPK_ARCHS)
 
 # 发布构建（CI 需传 GORELEASER_CURRENT_TAG 或 VERSION）
 goreleaser-release:
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=validate,archive $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) $(FPK_EXTRA_ENV) APP_NAME='$(APP_NAME)' sh scripts/package-fpk.sh $(FPK_ARCHS)
 ```

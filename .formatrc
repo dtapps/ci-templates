@@ -20,6 +20,8 @@ YAML_TARGETS=(
   "skills/goreleaser-packaging-spec-linux-all-arch-with-ipk/"
   "skills/goreleaser-packaging-spec-linux-only/"
   "skills/goreleaser-packaging-spec-linux-only-with-fpk/"
+  "skills/goreleaser-packaging-spec-non-linux/"
+  "skills/goreleaser-packaging-spec-openwrt/"
   "skills/goreleaser-packaging-spec-with-fpk/"
   ".cnb.yml"
   "announcement-cleanup-15.yml"

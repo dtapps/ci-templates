@@ -38,7 +38,8 @@ builds:
       - -buildvcs=false
     ldflags:
       - -s -w
-      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/" }}{{ end }}'
+      - -X 'example.com/<APP>/internal/buildinfo.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ trimprefix .Tag "refs/tags/"
+        }}{{ end }}'
 
 # 归档命名：<APP>-<RawVersion>-<os>-<arch>.zip（spec §4.1 / §4.2）。
 # darwin 默认是 tar.gz，规范要求 zip，故显式指定 formats；RawVersion 保留连字符，不做替换。
