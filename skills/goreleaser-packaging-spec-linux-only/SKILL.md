@@ -39,9 +39,9 @@ description_en: "Linux-only variant defining GoReleaser artifact naming, version
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
 - `scripts/postinstall.sh` / `scripts/preremove.sh`：deb 安装后 / 卸载前脚本，由 `nfpms.scripts` 引用。替换 `<APP>`、按需增删 systemd 段后即可用。
-- `references/goreleaser.yaml`：GoReleaser 配置模板，含归档（`archives`）、deb / apk（`nfpms`）与 `checksum`；需要 rpm / pkg.tar.zst 时在 `formats` 里追加。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含归档（`archives`）、deb / rpm / apk（`nfpms`）与 `checksum`；pkg.tar.zst（archlinux）非必要不推荐开启，原因与开启方式见 §4.1。替换 `<APP>` 与 `main`/`ldflags` 的包路径后即可用。
 - `references/Makefile.md`：Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含 §3.4 版本变量块（必须原样保留）与 `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `APP_NAME` 后即可用。扩展点：`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数；新增包格式按 deb 写法加 `GORELEASER_LINUX_<FORMAT>_VERSION` 并加入 `GORELEASER_ENV`。
-- 两者需保持口径一致：归档文件名版本只来自 `GORELEASER_RAW_VERSION`，deb / apk 的文件名版本分别只来自 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_APK_VERSION`；产物前缀与 `APP_NAME` 一致；`nfpms.scripts` 指向 `scripts/postinstall.sh` / `scripts/preremove.sh`。
+- 两者需保持口径一致：归档文件名版本只来自 `GORELEASER_RAW_VERSION`，deb / rpm / apk 的文件名版本分别只来自 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION`；产物前缀与 `APP_NAME` 一致；`nfpms.scripts` 指向 `scripts/postinstall.sh` / `scripts/preremove.sh`。
 
 ## 1. 范围与约束
 
@@ -157,7 +157,8 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 #                 nightly 用预发布词 pre 承接日期，1.2.3-nightly.20260101 → 1.2.3_pre20260101
 #   pkg.tar.zst ：pkgver 不能有 -，也不能带点号后缀，写成粘连形式 1.2.3rc1 / 1.2.3nightly20260101
 # 时间戳版（v20260101123456）没有连字符，上面三条规则都不会改它，各格式原样透传 20260101123456
-# rpm / pkg.tar.zst 目前不产出（.goreleaser.yaml 开的是 deb / apk），变量先放着，开格式时直接用。
+# LINUX_PACMAN_VERSION 供 archlinux（pkg.tar.zst）用，默认未启用：非必要不推荐开启，
+# 取舍与开启方式见 spec §4.1 / §3.3。
 GORELEASER_LINUX_DEB_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E 's/-/./g')
 GORELEASER_LINUX_RPM_VERSION = $(GORELEASER_LINUX_DEB_VERSION)
 GORELEASER_LINUX_APK_VERSION = $(shell printf '%s' '$(GORELEASER_RAW_VERSION)' | sed -E -e 's/-nightly\.([0-9]+)$$/_pre\1/' -e 's/-(alpha|beta|rc)\.([0-9]+)$$/_\1\2/')
@@ -173,10 +174,10 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 - 上面整段（含 `VERSION`）都要复制。`VERSION` 支持外部传入（`VERSION=v1.2.3 make ...`），流水线在 tag 创建前就靠它构建；未传入时回退 `git describe`。
 - 以命令前缀方式传递：`$(GORELEASER_ENV) goreleaser release ...`，不要 `export`，避免污染 make 的全局环境。
 - 归档的文件名模板只做拼接：`<APP>-{{ .Env.RAW_VERSION }}-linux-{{ .Arch }}`（`.Env` 自 GoReleaser v2.3 起可用），不做任何替换。
-- deb 的文件名模板：`<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}`；apk 在 `overrides.apk` 里用 `{{ .Env.LINUX_APK_VERSION }}` 另给一条，格式差异只能落在这一层。
+- deb 的文件名模板：`<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}`；rpm 用 `overrides.rpm` + `{{ .Env.LINUX_RPM_VERSION }}`、apk 用 `overrides.apk` + `{{ .Env.LINUX_APK_VERSION }}` 各给一条，格式差异只能落在这一层。
 - `.Env` 取的是**环境变量名**，不是 make 变量名：`GORELEASER_LINUX_DEB_VERSION` 经 `GORELEASER_ENV` 注入后叫 `LINUX_DEB_VERSION`，模板里必须写后者，写错会在渲染时报 `map has no entry for key`。
 - 打包脚本读取同名环境变量（如 `LINUX_DEB_VERSION`）；变量缺失时按 §3.3 兜底，不得另立规则。
-- 示例已在 `nfpms.formats` 里开启 deb / apk（`formats: [deb, apk]`），两者共用同一个 `nfpms` 条目，但 `file_name_template` 由 apk 的 `overrides` 覆盖；apk 的包内 pkgver 由 nfpm 生成。
+- 示例已在 `nfpms.formats` 里开启 deb / rpm / apk（`formats: [deb, rpm, apk]`），三者共用同一个 `nfpms` 条目，但 `file_name_template` 由 rpm / apk 的 `overrides` 分别覆盖；apk 的包内 pkgver 由 nfpm 生成。
 - 客户端按 tag 现拼下载文件名时，结果必须与 §3.3 的「文件名」列逐字一致，否则下载 404。
 
 ## 4. 产物清单（完整矩阵 11 项）
@@ -195,13 +196,15 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 |--------------------|-----------------------------|---------------------------------------------------------|---------------|------------------------------------------------------------|
 | 主程序归档         | 通用（发行版无关）          | `<APP>-<RawVersion>-linux-{amd64,arm64}.tar.gz`         | RawVersion    | `archives`                                                 |
 | 主程序 deb         | Debian / Ubuntu 系          | `<APP>-<DebVersion>-linux-{amd64,arm64}.deb`            | DebVersion    | `nfpms` 的 deb 格式，带 `postinstall` / `preremove`        |
-| 主程序 rpm         | RHEL / Fedora / openSUSE 系 | `<APP>-<RpmVersion>-linux-{amd64,arm64}.rpm`            | RpmVersion    | `nfpms` 的 rpm 格式，须单独配置                            |
+| 主程序 rpm         | RHEL / Fedora / openSUSE 系 | `<APP>-<RpmVersion>-linux-{amd64,arm64}.rpm`            | RpmVersion    | `nfpms` 的 rpm 格式，与 deb 同一条目、文件名用 `overrides` |
 | 主程序 apk         | Alpine Linux 系             | `<APP>-<ApkVersion>-linux-{amd64,arm64}.apk`            | ApkVersion    | `nfpms` 的 apk 格式，与 deb 同一条目、文件名用 `overrides` |
 | 主程序 pkg.tar.zst | Arch Linux 系               | `<APP>-<PacmanVersion>-linux-{amd64,arm64}.pkg.tar.zst` | PacmanVersion | `nfpms` 的 archlinux 格式                                  |
 
 - Linux 不单列更新程序产物：升级沿用原有安装格式（归档或对应系统的包），避免绕过包管理器的记录与校验。
 - 表中 `DebVersion` / `RpmVersion` / `ApkVersion` / `PacmanVersion` 即 §3.4 的 `GORELEASER_LINUX_DEB_VERSION` / `GORELEASER_LINUX_RPM_VERSION` / `GORELEASER_LINUX_APK_VERSION` / `GORELEASER_LINUX_PACMAN_VERSION`。
-- deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的包内版本与文件名一致。
+- deb / rpm 的包内版本由 nfpm 把 tag 的 `-` 转成 `~`（`1.2.3-rc.1` → `1.2.3~rc.1-1`），与文件名不字面相同；pkg.tar.zst（`.PKGINFO`）的 pkgver 只保留 semver 主版本段（`1.2.3-rc.1` → `1.2.3-1`，pkgrel 固定 `1`），预发布标识会丢失、与文件名不一致（nfpm 实测行为）。
+- rpm 与 deb 共用 `nfpms.scripts`（`postinstall` / `preremove`）；脚本内的卸载提示按 deb 系写，需要区分包管理器时用 `overrides.rpm.scripts` 另给。
+- archlinux（`pkg.tar.zst`）非必要不推荐开启：只服务自建 Arch 仓库的项目；`nfpm` 仅支持 386 / amd64 / arm / arm64 四个架构（其余架构静默跳过），且预发布版本的包内 pkgver 会塌成正式版。确需开启时在 `nfpms.formats` 追加 `archlinux`，并补 `overrides.archlinux` 用 `LINUX_PACMAN_VERSION`。
 - apk 包内 pkgver 由 nfpm 从 tag 生成：正式版为 `1.2.3-r1`；预发布为 `1.2.3_rc.1-r1`，`_rc` 后带点号不符合 apk 版本语法（`_` 后缀后只能跟数字），apk 不校验包自身版本、仍可安装，但排序与比较语义不可靠。文件名已按 §3.3 修正为合法写法（`1.2.3_rc1`），问题只存在于包内 pkgver。
 
 ### 4.2 校验文件（1）

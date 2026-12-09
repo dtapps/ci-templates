@@ -4,11 +4,12 @@
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 按项目改 main 路径与 ldflags 里的包路径（示例用 example.com/<APP>）。
-#   3. 归档版本只从 Makefile 的 RAW_VERSION 取；deb / apk 从 LINUX_DEB_VERSION /
-#      LINUX_APK_VERSION 取，不在这里做替换。
+#   3. 归档版本只从 Makefile 的 RAW_VERSION 取；deb / rpm / apk 从 LINUX_DEB_VERSION /
+#      LINUX_RPM_VERSION / LINUX_APK_VERSION 取，不在这里做替换。
 #   4. 每个 OS 单独一个 builds 条目，goarch 列各自支持的全部架构；不能用一个 goarch
 #      列表跑所有 goos（darwin / windows 没有 Linux 那些架构）。
-#   5. 需要 rpm / pkg.tar.zst 时，在 nfpms 的 formats 里追加对应格式即可（示例开了 deb / apk）。
+#   5. archlinux（pkg.tar.zst）非必要不推荐开启（原因见 spec §4.1）；确需开启时在 formats
+#      里追加 archlinux，并补 overrides.archlinux 用 LINUX_PACMAN_VERSION。
 #   6. windows 安装器与更新程序由外部流程按 spec §4.2 / §4.3 的命名另行接入，本文件不产出。
 
 version: 2
@@ -20,7 +21,7 @@ snapshot:
   version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
 
 # 校验文件统一命名为 SHA256SUMS，只覆盖可被 GoReleaser 看到的产物
-# （各 OS 归档 + Linux deb / apk）。
+# （各 OS 归档 + Linux deb / rpm / apk）。
 checksum:
   name_template: SHA256SUMS
   ids:
@@ -188,17 +189,20 @@ nfpms:
     license: MIT
     section: default
     priority: optional
-    # 命名：deb 用 DebVersion，apk 用 ApkVersion（spec §4.1）。模板里写的是 Makefile 的
+    # 命名：deb 用 DebVersion，rpm 用 RpmVersion，apk 用 ApkVersion（spec §4.1）。模板里写的是 Makefile 的
     # GORELEASER_ENV 注入后的环境变量名（.Env 自 goreleaser v2.3 起可用），这里不做任何替换。
     # 注意是 LINUX_DEB_VERSION，不是 GORELEASER_LINUX_DEB_VERSION；写错会在渲染时报 map has no entry for key。
     file_name_template: '<APP>-{{ .Env.LINUX_DEB_VERSION }}-linux-{{ .Arch }}'
     overrides:
+      rpm:
+        file_name_template: '<APP>-{{ .Env.LINUX_RPM_VERSION }}-linux-{{ .Arch }}'
       apk:
         file_name_template: '<APP>-{{ .Env.LINUX_APK_VERSION }}-linux-{{ .Arch }}'
     ids:
       - <APP>-linux
     formats:
       - deb
+      - rpm
       - apk
     bindir: /usr/bin
     release: '1'
