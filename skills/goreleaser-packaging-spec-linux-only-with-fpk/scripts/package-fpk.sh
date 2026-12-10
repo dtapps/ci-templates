@@ -272,11 +272,19 @@ trap cleanup EXIT INT TERM
 
 prepare_signing
 
-sed -e "s|__VERSION__|$version_escaped|g" -e "s|__CHANGELOG__|$changelog_escaped|g" \
-  "$manifest_backup" >"$FPKG_DIR/manifest.tmp"
-mv "$FPKG_DIR/manifest.tmp" "$FPKG_DIR/manifest"
-
 for arch in "$@"; do
+  # manifest 的 platform 按产物架构填写：单个 fpk 只包含一种架构的二进制，
+  # ARM 设备无法执行 x86-64 二进制，审核要求不得填 all（fnpack 取值：x86/arm/all）。
+  case "$arch" in
+    amd64) fpk_platform=x86 ;;
+    arm64) fpk_platform=arm ;;
+  esac
+
+  sed -e "s|__VERSION__|$version_escaped|g" -e "s|__CHANGELOG__|$changelog_escaped|g" \
+    -e "s|__PLATFORM__|$fpk_platform|g" \
+    "$manifest_backup" >"$FPKG_DIR/manifest.tmp"
+  mv "$FPKG_DIR/manifest.tmp" "$FPKG_DIR/manifest"
+
   # 打包输入是 goreleaser 的 fpk 变体二进制；用 glob 定位，容忍 goreleaser 自行加的 v1/v8.0 后缀。
   bin=""
   for candidate in "$DIST_DIR/${FPK_BUILD_ID}_linux_${arch}"*/"$FPK_BINARY_NAME"; do
