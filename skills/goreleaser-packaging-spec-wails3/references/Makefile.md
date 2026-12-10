@@ -3,39 +3,28 @@
 复制下面整段，保存为项目根目录的 `Makefile`。recipe 行是 Tab 缩进，整段复制会原样保留。
 
 ```make
-# Wails3 打包 Makefile 示例。
+# Wails3（Wake）+ GoReleaser 打包 Makefile。
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
-#   2. 版本变量块（§3.4）原样保留：变量名、sed 规则、语义都不得改动。
-#   3. 本 skill 的 scripts/ 下三个脚本都放到项目 scripts/ 下：
-#      package-wails3.sh / wails3-config.sh / merge-wails3-artifacts.sh。
+#   2. 版本变量块原样保留：变量名、sed 规则、语义都不得改动。
+#   3. 项目根目录必须有 wails.yaml，里面有一个包含全部发布目标的 profile。
+#   4. references/goreleaser.yaml 落地为 .goreleaser.yaml；scripts/sync-wails3-version.sh
+#      放到项目的 scripts/ 下。
 
 APP_NAME ?= <APP>
 WAILS3 ?= wails3
 
-# 本机目标平台：CI 里通常由 job 显式传入，本地默认取 go env。
-GOOS ?= $(shell go env GOOS)
-GOARCH ?= $(shell go env GOARCH)
+# Wake 开关：变量存在即启用，值为 0 或空字符串不会关闭。
+WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
 
-# 传给 wails3 的平台变量：GOOS 与 ARCH 两个都要给。
-# 注意架构的变量名是 ARCH，不是 GOARCH——wails3 的 Taskfile 只认 ARCH，
-# 只传 GOARCH 会静默按宿主架构构建。
-WAILS3_PLATFORM_ENV = GOOS='$(GOOS)' ARCH='$(GOARCH)'
+# wails.yaml 里包含全部发布目标的 profile（向导生成的 setup 可直接用）。
+WAKE_PROFILE ?= setup
+WAKE_YAML ?= wails.yaml
 
-# wails3 的产物目录与最终发布目录。
-WAILS3_PACKAGE_DIR ?= bin
-WAILS3_DIST_DIR ?= dist
+# ===== 版本变量块（原样复制，不要改）=====
 
-# 合并目标要收拢的 dist 目录（CI 里由 workflow 显式传入，本地可留空）。
-WAILS3_MERGE_INPUTS ?=
-
-# 按平台裁剪后的 goreleaser 配置（由 wails3-config.sh 生成，不要提交）。
-GORELEASER_WAILS3_CONFIG ?= .goreleaser.local.yaml
-
-# ===== §3.4 版本变量块（原样复制，不要改）=====
-
-# 版本信息（支持外部传入）：VERSION=v1.2.3 make goreleaser-wails3
+# 版本信息（支持外部传入）：VERSION=v1.2.3 make goreleaser-release
 # 注意：若本地存在形如 refs/tags/vX.Y.Z 的异常标签，git describe 会返回带路径前缀的
 # 版本号（如 refs/tags/v0.0.32-...），此处统一剥离该前缀，避免污染产物名。
 VERSION ?= $(shell v=$$(git describe --tags --always --dirty 2>/dev/null | sed 's|^refs/tags/||'); [ -n "$$v" ] && echo "$$v" || echo "dev")
@@ -48,8 +37,11 @@ GORELEASER_CURRENT_TAG = $(patsubst refs/tags/%,%,$(VERSION))
 #   1.2.3 / 1.2.3-rc.1 / 1.2.3-beta.1 / 1.2.3-alpha.1 / 1.2.3-nightly.20260101 / 20260101123456
 GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -E 's/^[vV]//')
 
-# 传给 goreleaser 与 wails3 的版本变量（.Env 只认注入后的短名 RAW_VERSION）。
-GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)'
+# 额外注入的 VERSION，取值与 GORELEASER_CURRENT_TAG 一致。
+GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
+
+# 传给 goreleaser 与版本脚本的环境变量（.Env 只认真实环境变量名）。
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)'
 
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
@@ -59,29 +51,18 @@ GORELEASER_EXTRA_ARGS ?=
 
 # ===== 打包目标 =====
 
-.PHONY: wails3-package goreleaser-wails3 goreleaser-wails3-snapshot artifacts-merge
+.PHONY: wake-build goreleaser-release goreleaser-snapshot
 
-# 只构建 + 打安装包 + 改名，不跑 goreleaser（调试用）。
-wails3-package:
-	$(GORELEASER_ENV) $(WAILS3_PLATFORM_ENV) $(WAILS3) package
-	$(GORELEASER_ENV) APP_NAME='$(APP_NAME)' GOOS='$(GOOS)' GOARCH='$(GOARCH)' sh scripts/package-wails3.sh
+# 1) 写版本到 wails.yaml 的 project.version；2) Wake 编译并把安装包发布到 bin/<os>-<arch>/。
+wake-build:
+	$(GORELEASER_ENV) sh scripts/sync-wails3-version.sh '$(WAKE_YAML)'
+	$(WAKE_ENV) $(WAILS3) build '$(WAKE_PROFILE)'
 
-# 发布构建：先裁出本机配置，再跑 goreleaser（其 before hook 会调用 wails3 package）。
-goreleaser-wails3:
-	sh scripts/wails3-config.sh '$(GOOS)' '$(GOARCH)' '$(GORELEASER_WAILS3_CONFIG)'
-	$(GORELEASER_ENV) $(WAILS3_PLATFORM_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --clean --skip=validate -f '$(GORELEASER_WAILS3_CONFIG)' $(GORELEASER_EXTRA_ARGS)
-	$(GORELEASER_ENV) APP_NAME='$(APP_NAME)' GOOS='$(GOOS)' GOARCH='$(GOARCH)' sh scripts/package-wails3.sh
+# 快照构建（无需 tag）
+goreleaser-snapshot: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --snapshot --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 
-# 快照构建（无需 tag；RAW_VERSION 取不到时用 VERSION=v0.0.1 显式传入）。
-goreleaser-wails3-snapshot:
-	sh scripts/wails3-config.sh '$(GOOS)' '$(GOARCH)' '$(GORELEASER_WAILS3_CONFIG)'
-	$(GORELEASER_ENV) $(WAILS3_PLATFORM_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --snapshot --clean --skip=validate -f '$(GORELEASER_WAILS3_CONFIG)' $(GORELEASER_EXTRA_ARGS)
-	$(GORELEASER_ENV) APP_NAME='$(APP_NAME)' GOOS='$(GOOS)' GOARCH='$(GOARCH)' sh scripts/package-wails3.sh
-
-# 合并各系统产物：收拢 + 生成 manifest.json + 重算 SHA256SUMS。
-# 更新清单的版本取自 GORELEASER_ENV 注入的 RAW_VERSION；要签名或指定通道时，
-# 额外给 WAILS3_UPDATER_KEY / WAILS3_UPDATER_PUBKEY / WAILS3_UPDATER_CHANNEL /
-# WAILS3_UPDATER_URL_PREFIX / WAILS3_UPDATER_NOTES（都走环境变量）。
-artifacts-merge:
-	$(GORELEASER_ENV) sh scripts/merge-wails3-artifacts.sh -o '$(WAILS3_DIST_DIR)' $(WAILS3_MERGE_INPUTS)
+# 发布构建（CI 需传 GORELEASER_CURRENT_TAG 或 VERSION）
+goreleaser-release: wake-build
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 ```

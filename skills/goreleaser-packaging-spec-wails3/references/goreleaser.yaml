@@ -1,27 +1,83 @@
-# GoReleaser 配置：Wails v3 应用。
+# GoReleaser 配置：Wails3（Wake）+ GoReleaser 复制重命名规范。
 #
-# 模板标识：Wails3 + GoReleaser 打包规范（goreleaser-packaging-spec-wails3）
-# 落地到项目时文件名固定为 .goreleaser.yaml，调用方式：goreleaser release -f .goreleaser.yaml
+# 模板名：Wails3（Wake）+ GoReleaser 打包规范（goreleaser-packaging-spec-wails3）
+# RAW_VERSION 由 GORELEASER_ENV 注入，只用于产物文件名里的版本。
 #
-# 这里不编译、不打 nfpms：wails3 已经在 before.hooks 里完成构建与安装包产出，
-# GoReleaser 只负责把 bin/ 下的产物收进契约命名的归档，并生成 SHA256SUMS。
-# 安装包的改名与最终清单由 scripts/package-wails3.sh 和
-# scripts/merge-wails3-artifacts.sh 处理（spec §4、§5）。
-#
-# 单系统 CI：先用 scripts/wails3-config.sh linux amd64 out.yaml 裁出本机条目，
-# 再用 -f out.yaml 调用。完整文件直接跑会因为其它平台的 bin/ 不存在而报错。
-# 裁剪按条目 id 的平台后缀识别，所以每条 archives 的 id 必须是 <APP>-<os>-<arch>，
-# 且条目之间不要写注释（注释会被算进上一条条目）。
-#
-# darwin 的 .app 是目录：整目录收进归档并用 wrap_in_directory 包一层，让 zip 顶层只保留
-# 一个 <APP>.app 且 Contents/ 结构不变，满足 Wails v3 updater「单顶层条目」的要求；
-# linux / windows 直接装单个文件。不要对 .app 用 strip_parent，它会把 Contents/ 压平。
+# Wake 负责编译与安装包，产物按目标分目录放在 build.output（默认 bin/）下：
+#   linux   bin/linux-amd64/wake-demo_0.1.0_amd64.deb
+#           bin/linux-amd64/wake-demo-0.1.0.amd64.rpm
+#           bin/linux-amd64/wake-demo-0.1.0-amd64.pkg.tar.zst
+#           bin/linux-amd64/wake-demo-0.1.0_1.x86_64.xbps
+#           bin/linux-amd64/wake-demo-amd64.AppImage
+#           bin/linux-arm64/wake-demo_0.1.0_arm64.deb
+#           bin/linux-arm64/wake-demo-0.1.0.arm64.rpm
+#           bin/linux-arm64/wake-demo-0.1.0-arm64.pkg.tar.zst
+#           bin/linux-arm64/wake-demo_0.1.0_1.aarch64.xbps
+#           bin/linux-arm64/wake-demo-arm64.AppImage
+#   darwin  bin/darwin-amd64/wake-demo.dmg
+#           bin/darwin-arm64/wake-demo.dmg
+#   windows bin/windows-amd64/wake-demo-installer.exe
+#           bin/windows-amd64/wake-demo.msix
+#           bin/windows-arm64/wake-demo-installer.exe
+#           bin/windows-arm64/wake-demo.msix
+# before.hooks 只做 cp 复制重命名，不调用 wails3、不编译、不读 .wails/。
+# 每条 hook 先判源文件存在；源文件不存在时跳过，不报错、不生成占位文件。
+# 只构建部分目标时，不需要改配置；缺失的产物自然不出现在校验清单里。
 version: 2
 
 project_name: <APP>
 
-# GoReleaser 在 builds 为空时会自动补一个默认 go build；这里留一个显式跳过的 build，
-# 既保证不编译任何 Go 代码，又能让 archives 正常执行（meta 归档不依赖 build 产物）。
+before:
+  hooks:
+    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.deb"
+      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.deb";
+      fi'
+    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.rpm"
+      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.rpm";
+      fi'
+    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-amd64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-amd64.pkg.tar.zst"; fi'
+    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-amd64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-amd64.xbps"; fi'
+    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-amd64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-amd64.AppImage"; fi'
+    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.deb"
+      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.deb";
+      fi'
+    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.rpm"
+      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.rpm";
+      fi'
+    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-arm64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-arm64.pkg.tar.zst"; fi'
+    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-arm64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-arm64.xbps"; fi'
+    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-arm64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-linux-arm64.AppImage"; fi'
+    - sh -c 'f=$(find bin/darwin-amd64 -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-darwin-amd64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/darwin-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-darwin-amd64.dmg"; fi'
+    - sh -c 'f=$(find bin/darwin-arm64 -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-darwin-arm64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/darwin-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-darwin-arm64.dmg"; fi'
+    - sh -c 'f=$(find bin/windows-amd64 -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-amd64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-amd64.exe"; fi'
+    - sh -c 'f=$(find bin/windows-amd64 -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-amd64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-amd64.msix"; fi'
+    - sh -c 'f=$(find bin/windows-arm64 -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-arm64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-arm64.exe"; fi'
+    - sh -c 'f=$(find bin/windows-arm64 -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-arm64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
+      }}-windows-arm64.msix"; fi'
+
 builds:
   - id: none
     skip: true
@@ -29,74 +85,9 @@ builds:
 release:
   disable: true
 
-# 构建与打包交给 wails3（GUI 需要 CGO，通常只能在目标系统上跑）。
-# 只要归档不要安装包时，把这一行换成 wails3 build。
-before:
-  hooks:
-    - wails3 package
-
-snapshot:
-  version_template: '0.0.0-SNAPSHOT-{{ .ShortCommit }}'
-
-# 只校验 GoReleaser 自己产出的归档；安装包进入 dist/ 后由合并脚本统一重算清单。
 checksum:
   name_template: SHA256SUMS
-
-archives:
-  # 每个 (os, arch) 一条 meta 归档：不带 builds，只装 files。
-  # meta 归档的 name_template 不能引用 .Os / .Arch，所以平台与架构写成固定文本。
-  - id: <APP>-linux-amd64
-    meta: true
-    formats:
-      - tar.gz
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-amd64'
-    files:
-      - src: 'bin/<APP>'
-        dst: <APP>
-
-  - id: <APP>-linux-arm64
-    meta: true
-    formats:
-      - tar.gz
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-linux-arm64'
-    files:
-      - src: 'bin/<APP>'
-        dst: <APP>
-
-  - id: <APP>-darwin-amd64
-    meta: true
-    formats:
-      - zip
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-darwin-amd64'
-    wrap_in_directory: '<APP>.app'
-    files:
-      - src: 'bin/<APP>.app'
-        dst: .
-
-  - id: <APP>-darwin-arm64
-    meta: true
-    formats:
-      - zip
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-darwin-arm64'
-    wrap_in_directory: '<APP>.app'
-    files:
-      - src: 'bin/<APP>.app'
-        dst: .
-
-  - id: <APP>-windows-amd64
-    meta: true
-    formats:
-      - zip
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-windows-amd64'
-    files:
-      - src: 'bin/<APP>.exe'
-        dst: <APP>.exe
-
-  - id: <APP>-windows-arm64
-    meta: true
-    formats:
-      - zip
-    name_template: '<APP>-{{ .Env.RAW_VERSION }}-windows-arm64'
-    files:
-      - src: 'bin/<APP>.exe'
-        dst: <APP>.exe
+  extra_files:
+    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-*'
+    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-*'
+    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-*'

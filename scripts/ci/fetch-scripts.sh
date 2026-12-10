@@ -60,8 +60,7 @@
 # with 分组（基础清单始终下载，--with 只在其上追加）：
 #   release     额外下载 scripts/ci/generate-sha256sums.sh / generate-build-time.sh / generate-git-commit.sh
 #   fpk         额外下载 skills/goreleaser-packaging-spec-with-fpk/scripts/package-fpk.sh → scripts/goreleaser/package-fpk.sh
-#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 merge-wails3-artifacts.sh /
-#               package-wails3.sh / wails3-config.sh → scripts/goreleaser/ 下
+#   wails3      额外下载 skills/goreleaser-packaging-spec-wails3/scripts/ 下的 sync-wails3-version.sh → scripts/goreleaser/ 下
 #   goreleaser  等价于 fpk + wails3（组合写法：--with release,goreleaser）
 # 注意：npm 包只发布 scripts/ 与 dist/，不含 skills/，所以 with 里的 fpk / wails3 脚本
 #       只能从四个仓库源取；四个仓库源全不可达时这几项会失败，基础清单不受影响。
@@ -152,9 +151,7 @@ EOF
 
 group_wails3() {
   cat <<'EOF'
-skills/goreleaser-packaging-spec-wails3/scripts/merge-wails3-artifacts.sh:scripts/goreleaser/merge-wails3-artifacts.sh
-skills/goreleaser-packaging-spec-wails3/scripts/package-wails3.sh:scripts/goreleaser/package-wails3.sh
-skills/goreleaser-packaging-spec-wails3/scripts/wails3-config.sh:scripts/goreleaser/wails3-config.sh
+skills/goreleaser-packaging-spec-wails3/scripts/sync-wails3-version.sh:scripts/goreleaser/sync-wails3-version.sh
 EOF
 }
 
