@@ -2,8 +2,9 @@
 #
 # 模板名：Wails3（Wake）+ GoReleaser 打包规范（goreleaser-packaging-spec-wails3）
 # RAW_VERSION 由 GORELEASER_ENV 注入，只用于产物文件名里的版本。
+# WAKE_OUTPUT 由 GORELEASER_ENV 注入，对应 wails.yaml 的 build.output（默认 bin/）。
 #
-# Wake 负责编译与安装包，产物按目标分目录放在 build.output（默认 bin/）下：
+# Wake 负责编译与安装包，产物按目标分目录放在 build.output 下。示例（WAKE_OUTPUT=bin）：
 #   linux   bin/linux-amd64/wake-demo_0.1.0_amd64.deb
 #           bin/linux-amd64/wake-demo-0.1.0.amd64.rpm
 #           bin/linux-amd64/wake-demo-0.1.0-amd64.pkg.tar.zst
@@ -29,54 +30,54 @@ project_name: <APP>
 
 before:
   hooks:
-    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.deb"
-      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.deb";
-      fi'
-    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.rpm"
-      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.rpm";
-      fi'
-    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-amd64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{
-      .Env.RAW_VERSION }}-linux-amd64.pkg.tar.zst"; fi'
-    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-amd64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-amd64.xbps"; fi'
-    - sh -c 'f=$(find bin/linux-amd64 -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-amd64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-amd64.AppImage"; fi'
-    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.deb"
-      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.deb";
-      fi'
-    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.rpm"
-      -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.rpm";
-      fi'
-    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-arm64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{
-      .Env.RAW_VERSION }}-linux-arm64.pkg.tar.zst"; fi'
-    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-arm64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-arm64.xbps"; fi'
-    - sh -c 'f=$(find bin/linux-arm64 -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-arm64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-linux-arm64.AppImage"; fi'
-    - sh -c 'f=$(find bin/darwin-amd64 -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-darwin-amd64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/darwin-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-darwin-amd64.dmg"; fi'
-    - sh -c 'f=$(find bin/darwin-arm64 -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-darwin-arm64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/darwin-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-darwin-arm64.dmg"; fi'
-    - sh -c 'f=$(find bin/windows-amd64 -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-amd64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-amd64.exe"; fi'
-    - sh -c 'f=$(find bin/windows-amd64 -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-amd64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-amd64.msix"; fi'
-    - sh -c 'f=$(find bin/windows-arm64 -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-arm64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-arm64.exe"; fi'
-    - sh -c 'f=$(find bin/windows-arm64 -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-arm64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "bin/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION
-      }}-windows-arm64.msix"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-amd64" -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-amd64.deb" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-amd64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.deb"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-amd64" -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-amd64.rpm" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-amd64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.rpm"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-amd64" -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-linux-amd64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.pkg.tar.zst"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-amd64" -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-amd64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-amd64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.xbps"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-amd64" -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-linux-amd64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/linux-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.AppImage"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-arm64" -maxdepth 1 -type f -name "*.deb" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-arm64.deb" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-arm64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.deb"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-arm64" -maxdepth 1 -type f -name "*.rpm" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-arm64.rpm" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-arm64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.rpm"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-arm64" -maxdepth 1 -type f -name "*.pkg.tar.zst" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-linux-arm64.pkg.tar.zst" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.pkg.tar.zst"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-arm64" -maxdepth 1 -type f -name "*.xbps" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-linux-arm64.xbps" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/linux-arm64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.xbps"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/linux-arm64" -maxdepth 1 -type f -name "*.AppImage" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-linux-arm64.AppImage" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/linux-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.AppImage"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/darwin-amd64" -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-darwin-amd64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/darwin-amd64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-amd64.dmg"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/darwin-arm64" -maxdepth 1 -type f -name "*.dmg" ! -name "{{ .Env.APP_NAME }}-{{
+      .Env.RAW_VERSION }}-darwin-arm64.dmg" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT }}/darwin-arm64/{{
+      .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-arm64.dmg"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/windows-amd64" -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-windows-amd64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-amd64.exe"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/windows-amd64" -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-windows-amd64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/windows-amd64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-amd64.msix"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/windows-arm64" -maxdepth 1 -type f -name "*installer.exe" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-windows-arm64.exe" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64.exe"; fi'
+    - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/windows-arm64" -maxdepth 1 -type f -name "*.msix" ! -name "{{ .Env.APP_NAME
+      }}-{{ .Env.RAW_VERSION }}-windows-arm64.msix" -print | head -n 1); if [ -n "$f" ]; then cp "$f" "{{ .Env.WAKE_OUTPUT
+      }}/windows-arm64/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64.msix"; fi'
 
 builds:
   - id: none
@@ -88,6 +89,6 @@ release:
 checksum:
   name_template: SHA256SUMS
   extra_files:
-    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-*'
-    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-*'
-    - glob: 'bin/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-*'
+    - glob: '{{ .Env.WAKE_OUTPUT }}/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-*'
+    - glob: '{{ .Env.WAKE_OUTPUT }}/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-*'
+    - glob: '{{ .Env.WAKE_OUTPUT }}/**/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-*'

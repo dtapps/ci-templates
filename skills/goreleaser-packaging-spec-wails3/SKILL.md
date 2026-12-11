@@ -8,17 +8,17 @@ displayName: Wails3（Wake）+ GoReleaser 打包规范
 
 version: '1.0.0'
 
-summary: 面向 Wails v3 + Wake 桌面应用，把 bin/ 里的安装包复制重命名为契约文件名的规格。
+summary: 面向 Wails v3 + Wake 桌面应用，把 build.output 里的安装包复制重命名为契约文件名的规格。
 
 license: MIT
 
-description: "Wake 编译并用 wails.yaml 的 formats 把安装包发布到 bin/；GoReleaser 只复制重命名这些文件并生成 SHA256SUMS。"
+description: "Wake 编译并用 wails.yaml 的 formats 把安装包发布到 build.output；GoReleaser 只复制重命名这些文件并生成 SHA256SUMS。"
 
 display_name: "Wails3（Wake）+ GoReleaser 打包规范"
 
 display_name_en: "Wails3 Wake Packaging Spec"
 
-description_zh: "定义 Wake 安装包的文件名契约，以及从 bin/ 复制重命名、生成校验清单的规则。"
+description_zh: "定义 Wake 安装包的文件名契约，以及从 build.output 复制重命名、生成校验清单的规则。"
 
 description_en: "Defines installer naming and copy/rename rules for Wails v3 Wake builds."
 
@@ -34,7 +34,7 @@ description_en: "Defines installer naming and copy/rename rules for Wails v3 Wak
 
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
-- `references/goreleaser.yaml`：GoReleaser 配置模板，含 `before.hooks` 复制重命名条目与 `checksum.extra_files`；只把 `bin/<os>-<arch>/` 下 Wake 已产出的安装包复制重命名为 `<APP>-<RawVersion>-<os>-<arch>.<ext>`，并生成 `SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含 `before.hooks` 复制重命名条目与 `checksum.extra_files`；只把 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 已产出的安装包复制重命名为 `<APP>-<RawVersion>-<os>-<arch>.<ext>`，并生成 `SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
 - `references/Makefile.md`：完整 Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含版本变量块（必须原样保留）与 `wake-build` / `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `<APP>` 后即可用。扩展点：`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数。
 - `scripts/sync-wails3-version.sh`：把 `RAW_VERSION` 写入 `wails.yaml` 的 `project.version`，由 `wake-build` 在 `wails3 build` 之前调用；放到项目的 `scripts/` 下。
 - 两者需保持口径一致：产物文件名只从 `APP_NAME` 与 `RAW_VERSION` 取，系统 / 架构写死在 `before.hooks` 的十六条复制命令里；不生成 `manifest.json`，复制的是 Wake 产出的安装包。
@@ -43,9 +43,9 @@ description_en: "Defines installer naming and copy/rename rules for Wails v3 Wak
 
 1.1 本规范定义 Wails v3 + Wake 安装包复制重命名的文件名模板、版本写法与校验要求，作为对外契约。
 
-1.2 **编译与安装包由 Wake 完成**：`WAILS_EXP_USE_WAKE=1 wails3 build setup`（`setup` 是 Makefile 的 `WAKE_PROFILE ?= setup` 默认值）根据 `wails.yaml` 的 `formats` 把安装包发布到 `build.output`（默认 `bin/`）下的 `<os>-<arch>/` 目录。
+1.2 **编译与安装包由 Wake 完成**：`WAILS_EXP_USE_WAKE=1 wails3 build setup`（`setup` 是 Makefile 的 `WAKE_PROFILE ?= setup` 默认值）根据 `wails.yaml` 的 `formats` 把安装包发布到 `build.output` 下的 `<os>-<arch>/` 目录。Makefile 用 `WAKE_OUTPUT ?= bin` 指定同一目录并注入给 GoReleaser；改目录时 `WAKE_OUTPUT` 必须与 `wails.yaml` 的 `build.output` 一致。
 
-1.3 **GoReleaser 只复制重命名现有文件**：把 `bin/<os>-<arch>/` 里的安装包复制并重命名为契约文件名，并生成 `SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令、不处理 macOS `.app` 或主程序、不读 `.wails/`。
+1.3 **GoReleaser 只复制重命名现有文件**：把 `<WAKE_OUTPUT>/<os>-<arch>/` 里的安装包复制并重命名为契约文件名，并生成 `SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令、不处理 macOS `.app` 或主程序、不读 `.wails/`。
 
 1.4 命名模板、目录结构、版本写法属于契约内容，不得调整。
 
@@ -67,18 +67,18 @@ description_en: "Defines installer naming and copy/rename rules for Wails v3 Wak
 
 2.2 一次发布声明平台集合 P（P ⊆ 完整矩阵），产物只在 P 上生成。发布 job 按 (os, arch) 拆；每个 job 只构建自己的目标。移动端不在本规范范围。
 
-2.3 `formats` 决定 `bin/<os>-<arch>/` 下的文件名与要求：
+2.3 `formats` 决定 `<WAKE_OUTPUT>/<os>-<arch>/` 下的文件名与要求：
 
-| `formats`   | 平台    | `bin/<os>-<arch>/` 下的文件名        | 要求                                                        |
-|-------------|---------|--------------------------------------|-------------------------------------------------------------|
-| `deb`       | linux   | `<APP>_<version>_<arch>.deb`         | 签名用 `linux.signing`                                      |
-| `rpm`       | linux   | `<APP>-<version>.<arch>.rpm`         | 签名同上                                                    |
-| `archlinux` | linux   | `<APP>-<version>-<arch>.pkg.tar.zst` | 无额外工具                                                  |
-| `void`      | linux   | `<APP>-<version>_1.<x86_64           | aarch64>.xbps`（版本里的 `-`变`~`）                         |
-| `appimage`  | linux   | `<APP>-<arch>.AppImage`              | 需目标运行时；跨平台必须给 `packages.appimage.runtime_root` |
-| `dmg`       | darwin  | `<APP>.dmg`                          | 签名 / 公证走 `darwin.signing` / `darwin.notarization`      |
-| `nsis`      | windows | `<APP>-installer.exe`                | 需 `makensis`                                               |
-| `msix`      | windows | `<APP>.msix`                         | 纯 Go 写入，无需 Windows SDK                                |
+| `formats`   | 平台    | `<WAKE_OUTPUT>/<os>-<arch>/` 下的文件名 | 要求                                                        |
+|-------------|---------|-----------------------------------------|-------------------------------------------------------------|
+| `deb`       | linux   | `<APP>_<version>_<arch>.deb`            | 签名用 `linux.signing`                                      |
+| `rpm`       | linux   | `<APP>-<version>.<arch>.rpm`            | 签名同上                                                    |
+| `archlinux` | linux   | `<APP>-<version>-<arch>.pkg.tar.zst`    | 无额外工具                                                  |
+| `void`      | linux   | `<APP>-<version>_1.<x86_64              | aarch64>.xbps`（版本里的 `-`变`~`）                         |
+| `appimage`  | linux   | `<APP>-<arch>.AppImage`                 | 需目标运行时；跨平台必须给 `packages.appimage.runtime_root` |
+| `dmg`       | darwin  | `<APP>.dmg`                             | 签名 / 公证走 `darwin.signing` / `darwin.notarization`      |
+| `nsis`      | windows | `<APP>-installer.exe`                   | 需 `makensis`                                               |
+| `msix`      | windows | `<APP>.msix`                            | 纯 Go 写入，无需 Windows SDK                                |
 
 2.4 `WAILS_EXP_USE_WAKE=1` **存在**即启用（设为 `0` 或空字符串不会关闭），每个新终端 / CI job 都要重设。Makefile 用 `WAKE_ENV ?= WAILS_EXP_USE_WAKE=1` 注入。
 
@@ -148,7 +148,7 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
 
 # 传给 goreleaser 与版本脚本的环境变量（.Env 只认真实环境变量名）。
-GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)'
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)'
 ```
 
 使用要求：
@@ -164,7 +164,7 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 
 当发布声明的 P 或 `formats` 为子集时，产物集合按同一套文件名模板裁剪：模板不变，数量减少（§1.5）。核对时以本次声明为基准，不以 17 为基准。
 
-条目按系统组织。`{amd64,arm64}` 表示架构位，每个条目在两个架构各产出一份；`源文件名` 列是 `bin/<os>-<arch>/` 下 Wake 产出的文件名示例。
+条目按系统组织。`{amd64,arm64}` 表示架构位，每个条目在两个架构各产出一份；`源文件名` 列是 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 产出的文件名示例。
 
 ### 4.1 Linux（完整矩阵 10 项）
 
@@ -180,16 +180,16 @@ Linux 各 `formats` 的要求见 §2.3；未声明的格式不产出，也不补
 
 ### 4.2 darwin（完整矩阵 2 项）
 
-| 产物 | 源文件名（示例）                             | 产物文件名                                    |
-|------|----------------------------------------------|-----------------------------------------------|
-| dmg  | `bin/darwin-{amd64,arm64}/` 下的 `<APP>.dmg` | `<APP>-<RawVersion>-darwin-{amd64,arm64}.dmg` |
+| 产物 | 源文件名（示例）                                       | 产物文件名                                    |
+|------|--------------------------------------------------------|-----------------------------------------------|
+| dmg  | `<WAKE_OUTPUT>/darwin-{amd64,arm64}/` 下的 `<APP>.dmg` | `<APP>-<RawVersion>-darwin-{amd64,arm64}.dmg` |
 
 ### 4.3 windows（完整矩阵 4 项）
 
-| 产物 | 源文件名（示例）                                        | 产物文件名                                      |
-|------|---------------------------------------------------------|-------------------------------------------------|
-| exe  | `bin/windows-{amd64,arm64}/` 下的 `<APP>-installer.exe` | `<APP>-<RawVersion>-windows-{amd64,arm64}.exe`  |
-| msix | `bin/windows-{amd64,arm64}/` 下的 `<APP>.msix`          | `<APP>-<RawVersion>-windows-{amd64,arm64}.msix` |
+| 产物 | 源文件名（示例）                                                  | 产物文件名                                      |
+|------|-------------------------------------------------------------------|-------------------------------------------------|
+| exe  | `<WAKE_OUTPUT>/windows-{amd64,arm64}/` 下的 `<APP>-installer.exe` | `<APP>-<RawVersion>-windows-{amd64,arm64}.exe`  |
+| msix | `<WAKE_OUTPUT>/windows-{amd64,arm64}/` 下的 `<APP>.msix`          | `<APP>-<RawVersion>-windows-{amd64,arm64}.msix` |
 
 ### 4.4 校验文件（1）
 
@@ -212,7 +212,7 @@ SHA256SUMS
 VERSION=<tag> make goreleaser-release
 ```
 
-1. **构建**：`wake-build` 先跑 `scripts/sync-wails3-version.sh` 写 `project.version`，再 `WAILS_EXP_USE_WAKE=1 wails3 build setup`，安装包由 Wake 发布到 `bin/<os>-<arch>/`。
-2. **复制重命名**：GoReleaser 的 `before.hooks` 用 `cp` 把 `bin/<os>-<arch>/` 下的安装包原位复制为 `<APP>-<RawVersion>-<os>-<arch>.<ext>`；Wake 原文件保留。
+1. **构建**：`wake-build` 先跑 `scripts/sync-wails3-version.sh` 写 `project.version`，再 `WAILS_EXP_USE_WAKE=1 wails3 build setup`，安装包由 Wake 发布到 `<WAKE_OUTPUT>/<os>-<arch>/`。
+2. **复制重命名**：GoReleaser 的 `before.hooks` 用 `cp` 把 `<WAKE_OUTPUT>/<os>-<arch>/` 下的安装包原位复制为 `<APP>-<RawVersion>-<os>-<arch>.<ext>`；Wake 原文件保留。
 3. **校验**：`checksum.extra_files` 只选中复制重命名后的文件，生成 `dist/SHA256SUMS`；`--clean` 会清空 `dist/`，必须在构建之后跑。
 4. 每个系统把自己的重命名后产物与 `dist/SHA256SUMS` 上传为 CI artifact。

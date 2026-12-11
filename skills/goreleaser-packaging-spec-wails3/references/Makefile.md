@@ -22,6 +22,9 @@ WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
 WAKE_PROFILE ?= setup
 WAKE_YAML ?= wails.yaml
 
+# 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
+WAKE_OUTPUT ?= bin
+
 # ===== 版本变量块（原样复制，不要改）=====
 
 # 版本信息（支持外部传入）：VERSION=v1.2.3 make goreleaser-release
@@ -41,7 +44,7 @@ GORELEASER_RAW_VERSION = $(shell printf '%s' '$(GORELEASER_CURRENT_TAG)' | sed -
 GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
 
 # 传给 goreleaser 与版本脚本的环境变量（.Env 只认真实环境变量名）。
-GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)'
+GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)'
 
 # ===== 扩展点：注入参数 =====
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
@@ -53,16 +56,16 @@ GORELEASER_EXTRA_ARGS ?=
 
 .PHONY: wake-build goreleaser-release goreleaser-snapshot
 
-# 1) 写版本到 wails.yaml 的 project.version；2) Wake 编译并把安装包发布到 bin/<os>-<arch>/。
+# 1) 写版本到 wails.yaml 的 project.version；2) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
 wake-build:
 	$(GORELEASER_ENV) sh scripts/sync-wails3-version.sh '$(WAKE_YAML)'
 	$(WAKE_ENV) $(WAILS3) build '$(WAKE_PROFILE)'
 
 # 快照构建（无需 tag）
 goreleaser-snapshot: wake-build
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --snapshot --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --snapshot --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 
 # 发布构建（CI 需传 GORELEASER_CURRENT_TAG 或 VERSION）
 goreleaser-release: wake-build
-	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) APP_NAME='$(APP_NAME)' goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
+	$(GORELEASER_ENV) $(GORELEASER_EXTRA_ENV) goreleaser release --clean --skip=validate $(GORELEASER_EXTRA_ARGS)
 ```
