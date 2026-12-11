@@ -128,16 +128,16 @@ manifest_base() {
 scripts/format.sh
 scripts/lib.sh
 scripts/get-build-time.sh
-scripts/ci/delete-release.sh
-scripts/ci/describe-artifact.sh
-scripts/ci/render-ci-notice.sh
-scripts/ci/goreleaser-config.sh
 EOF
 }
 
 # 发布相关的三个校验元数据脚本（以前在基础清单里，现在按需拉取）
 group_release() {
   cat <<'EOF'
+scripts/ci/delete-release.sh
+scripts/ci/describe-artifact.sh
+scripts/ci/render-ci-notice.sh
+scripts/ci/goreleaser-config.sh
 scripts/ci/generate-sha256sums.sh
 scripts/ci/generate-build-time.sh
 scripts/ci/generate-git-commit.sh
