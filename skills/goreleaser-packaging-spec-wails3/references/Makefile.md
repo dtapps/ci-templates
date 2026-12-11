@@ -9,18 +9,16 @@
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 版本变量块原样保留：变量名、sed 规则、语义都不得改动。
 #   3. 项目根目录必须有 wails.yaml，里面有一个包含全部发布目标的 profile。
-#   4. references/goreleaser.yaml 落地为 .goreleaser.yaml；scripts/sync-wails3-version.sh
-#      放到项目的 scripts/ 下。
+#   4. references/goreleaser.yaml 落地为 .goreleaser.yaml；scripts/ 下的
+#      sync-wails3-version.sh 与 sync-wails3-ldflags.sh 放到项目的 scripts/ 下。
 
 APP_NAME ?= <APP>
-WAILS3 ?= wails3
 
 # Wake 开关：变量存在即启用，值为 0 或空字符串不会关闭。
 WAKE_ENV ?= WAILS_EXP_USE_WAKE=1
 
 # wails.yaml 里包含全部发布目标的 profile（向导生成的 setup 可直接用）。
 WAKE_PROFILE ?= setup
-WAKE_YAML ?= wails.yaml
 
 # 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
 WAKE_OUTPUT ?= bin
@@ -47,8 +45,11 @@ GORELEASER_WAILS3_VERSION = $(GORELEASER_CURRENT_TAG)
 GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION='$(GORELEASER_RAW_VERSION)' VERSION='$(GORELEASER_WAILS3_VERSION)' APP_NAME='$(APP_NAME)' WAKE_OUTPUT='$(WAKE_OUTPUT)'
 
 # ===== 扩展点：注入参数 =====
+# WAILS3_LDFLAGS        写入 wails.yaml 的 build.ldflags，整串就是一个 -ldflags 参数，多个 -X
+#                       用空格分隔，值里不要带空格；留空则不改。例：-X main.version=$(GORELEASER_RAW_VERSION) -X main.channel=stable
 # GORELEASER_EXTRA_ENV   以 KEY='value' 形式注入额外环境变量，同时作用于 goreleaser 与其 before hook。
 # GORELEASER_EXTRA_ARGS  追加到 goreleaser 命令的 CLI 参数，如 --parallelism 4、额外 --skip。
+WAILS3_LDFLAGS ?=
 GORELEASER_EXTRA_ENV ?=
 GORELEASER_EXTRA_ARGS ?=
 
@@ -56,10 +57,12 @@ GORELEASER_EXTRA_ARGS ?=
 
 .PHONY: wake-build goreleaser-release goreleaser-snapshot
 
-# 1) 写版本到 wails.yaml 的 project.version；2) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
+# 1) 写版本到 wails.yaml 的 project.version；2) 把 WAILS3_LDFLAGS 写进 build.ldflags；
+# 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)/<os>-<arch>/。
 wake-build:
-	$(GORELEASER_ENV) sh scripts/sync-wails3-version.sh '$(WAKE_YAML)'
-	$(WAKE_ENV) $(WAILS3) build '$(WAKE_PROFILE)'
+	$(GORELEASER_ENV) sh scripts/sync-wails3-version.sh
+	WAILS3_LDFLAGS='$(WAILS3_LDFLAGS)' sh scripts/sync-wails3-ldflags.sh
+	$(WAKE_ENV) wails3 build '$(WAKE_PROFILE)'
 
 # 快照构建（无需 tag）
 goreleaser-snapshot: wake-build
