@@ -1,7 +1,9 @@
 name: 发布 Skill 版本
 
-# 只做两件事：解析版本 → 把仓库内的 Skill 发布到各平台。
-# 仓库差异区只有 SKILL_DIRS 一处，换仓库只改这一段。
+# 只做两件事：解析版本 → 把本次有变更的 Skill 发布到各平台。
+# 「有变更」= 自上一个发布 Tag 以来，该 Skill 目录下有任意文件差异；
+# 没变更的 Skill 不重复发布，也不重复打包（旧 Release 里已有它的压缩包）。
+# 仓库差异区只有 SKILL_DIRS 一处（变更检测的候选清单），换仓库只改这一段。
 
 on:
   push:
@@ -14,12 +16,22 @@ on:
         description: '要发布的版本 tag，例如 v1.0.0'
         required: true
         type: string
+      force_all:
+        description: '强制发布全部 Skill（忽略变更检测）'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
         description: '要发布的版本 tag，例如 v1.0.0'
         required: true
         type: string
+      force_all:
+        description: '强制发布全部 Skill（忽略变更检测）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,17 +72,50 @@ jobs:
           default_nightly: true
           fetch_tags: false
 
-  # 把每个 Skill 打成 .tar.gz / .zip，上传到对应 Release 附件。
+  # 只发布「自上一个 Tag 以来有变更」的 Skill；下游 job 一律消费这里的 dirs。
+  detect-skills:
+    name: 筛选变更的 Skill
+    runs-on: ubuntu-26.04
+    needs: version-gate
+    outputs:
+      dirs: ${{ steps.changed.outputs.dirs }}
+      count: ${{ steps.changed.outputs.count }}
+    steps:
+      # fetch-depth: 0 是必需的：要和上一个 Tag 比较，需要完整历史与 tag。
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs['version-gate'].outputs.tag }}
+          fetch-depth: 0
+      - name: 对比上一个 Tag 筛选出有变更的 Skill
+        id: changed
+        env:
+          TAG: ${{ needs['version-gate'].outputs.tag }}
+          PUBLISH_ALL_SKILLS: ${{ inputs.force_all }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086 # $SKILL_DIRS 是空格分隔的目录清单，故意按空格拆分
+          dirs="$(bash scripts/ci/changed-skills.sh --tag "$TAG" --space $SKILL_DIRS)"
+          read -r -a skill_list <<< "$dirs"
+          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
+          echo "count=${#skill_list[@]}" >> "$GITHUB_OUTPUT"
+          if [ "${#skill_list[@]}" -eq 0 ]; then
+            echo "::notice::自上一个 Tag 以来没有 Skill 变更，跳过发布与打包"
+          fi
+
+  # 把本次有变更的 Skill 打成 .tar.gz / .zip，上传到对应 Release 附件。
   release-assets:
     name: 上传 Skill 压缩包
     runs-on: ubuntu-26.04
     container: ghcr.io/dtapps/node/skill:26.14.0
-    needs: version-gate
+    needs: [version-gate, detect-skills]
+    if: needs['detect-skills'].outputs.dirs != ''
     permissions:
       contents: write
     env:
       TAG: ${{ needs['version-gate'].outputs.tag }}
       VERSION: ${{ needs['version-gate'].outputs.version }}
+      SKILL_DIRS: ${{ needs['detect-skills'].outputs.dirs }}
     steps:
       # 版本号为空时只标记跳过；检查本身出错也不让工作流异常
       - name: 检查版本号
@@ -91,17 +136,16 @@ jobs:
           ref: ${{ needs['version-gate'].outputs.tag }}
       - name: 同步 Skill 版本
         if: steps.version.outputs.exists == 'true'
-        run: bash scripts/ci/sync-skill-version.sh "$VERSION"
+        run: bash scripts/ci/sync-skill-version.sh "$VERSION" $SKILL_DIRS
       - name: 打包 Skill
         if: steps.version.outputs.exists == 'true'
         run: |
           set -euo pipefail
-          # 自动发现所有带 SKILL.md 的目录，新增 Skill 变体无需再登记清单
+          # 只打包本次有变更的 Skill（$SKILL_DIRS 来自 detect-skills）
           archive_dir="$(pwd)/dist/skills"
           mkdir -p "$archive_dir"
-          for skill_file in skills/*/SKILL.md; do
-            [ -f "$skill_file" ] || continue
-            skill_dir="$(dirname "$skill_file")"
+          for skill_dir in $SKILL_DIRS; do
+            [ -f "$skill_dir/SKILL.md" ] || continue
             skill_name="$(basename "$skill_dir")"
             parent="$(dirname "$skill_dir")"
             base="${archive_dir}/${skill_name}-${VERSION}"
@@ -157,8 +201,8 @@ jobs:
     name: 发布 SkillHub
     runs-on: ubuntu-26.04
     container: ghcr.io/dtapps/node/skill:26.14.0
-    needs: [version-gate, publish-config]
-    if: needs['publish-config'].outputs.skillhub == 'true'
+    needs: [version-gate, publish-config, detect-skills]
+    if: needs['publish-config'].outputs.skillhub == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
     permissions:
       contents: read
@@ -167,6 +211,8 @@ jobs:
       VERSION: ${{ needs['version-gate'].outputs.version }}
       VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
       CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      # 只发布本次有变更的 Skill（来自 detect-skills）
+      SKILL_DIRS: ${{ needs['detect-skills'].outputs.dirs }}
       SKILLHUB_HOST: https://api.skillhub.cn
       # 登录态写进工作区，跨 step 复用（默认会写到 $HOME，容器 job 的 HOME 是 /github/home）
       SKILLHUB_CONFIG_PATH: ${{ github.workspace }}/.ci-cli/skillhub.json
@@ -221,8 +267,8 @@ jobs:
     name: 发布 ClawHub
     runs-on: ubuntu-26.04
     container: ghcr.io/dtapps/node/skill:26.14.0
-    needs: [version-gate, publish-config]
-    if: needs['publish-config'].outputs.clawhub == 'true'
+    needs: [version-gate, publish-config, detect-skills]
+    if: needs['publish-config'].outputs.clawhub == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
     permissions:
       contents: read
@@ -231,6 +277,8 @@ jobs:
       VERSION: ${{ needs['version-gate'].outputs.version }}
       VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
       CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      # 只发布本次有变更的 Skill（来自 detect-skills）
+      SKILL_DIRS: ${{ needs['detect-skills'].outputs.dirs }}
       SKILL_TAGS: ${{ needs['version-gate'].outputs.channel == 'stable' && 'latest' || needs['version-gate'].outputs.channel
         }}
       # 登录态写进工作区，跨 step 复用
@@ -311,8 +359,8 @@ jobs:
     name: 发布 Secure Skills
     runs-on: ubuntu-26.04
     container: ghcr.io/dtapps/node/skill:26.14.0
-    needs: [version-gate, publish-config]
-    if: needs['publish-config'].outputs.secure_skills == 'true'
+    needs: [version-gate, publish-config, detect-skills]
+    if: needs['publish-config'].outputs.secure_skills == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
     permissions:
       contents: read
@@ -321,6 +369,8 @@ jobs:
       VERSION: ${{ needs['version-gate'].outputs.version }}
       VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
       CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      # 只发布本次有变更的 Skill（来自 detect-skills）
+      SKILL_DIRS: ${{ needs['detect-skills'].outputs.dirs }}
       # 登录态写进工作区，跨 step 复用
       SECURE_SKILLS_CONFIG_PATH: ${{ github.workspace }}/.ci-cli/secure-skills.json
     steps:

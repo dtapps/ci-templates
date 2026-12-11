@@ -1,5 +1,5 @@
 # 发版流水线：版本门禁 + 把仓库内的 Skill 发布到各平台。
-# 无需任何仓库级配置，发布的 Skill 目录见各 job 的 SKILL_DIRS。
+# 无需任何仓库级配置，候选 Skill 目录见各 job 的 SKILL_DIRS（实际发哪些由变更检测决定）。
 #
 # 结构对齐 GitHub 的 workflows/skill.yml：
 #   版本门禁                  ≈ version-gate
@@ -16,9 +16,13 @@
 # release-version 的输出字段统一在这里透传：门禁 resolve 的 data key 与下游
 # cnb:await 的 exports key 完全一致，避免跨 job 时漏接。
 #
-# 发布 job 内部按「验证 CLI → 同步版本 → 登录 → 预检 → 发布」拆成独立 stage；
+# 发布 job 内部按「筛选变更 → 验证 CLI → 同步版本 → 登录 → 预检 → 发布」拆成独立 stage；
 # 镜像在 pipeline 级用 docker.image 指定一次，所有 stage 继承；
 # CLI 登录态写在 $HOME，指到工作区保证后续 stage 复用。
+#
+# 只发布「自上一个发布 Tag 以来有变更」的 Skill：scripts/ci/changed-skills.sh 把目录清单
+# 写进工作区的 .ci-changed-skills，并导出一个布尔值 SKILLS_CHANGED 给后续 stage 的 if；
+# 没变更时整个 job 空转（全绿）；需要强制全量发布时设 PUBLISH_ALL_SKILLS=true。
 .version_gate_exports: &version_gate_exports
   tag: INTERIOR_VERSION
   version: INTERIOR_VERSION_NUMBER
@@ -154,10 +158,28 @@
       - *await_version_gate
       - *await_publish_config
 
+      # 与上一个发布 Tag 比较，取出有变更的 Skill 目录；清单写进工作区文件，布尔值导出给后续 if。
+      - name: 筛选变更的 Skill
+        if: |
+          [ "$SKILLHUB_ENABLED" = "true" ]
+        script: |
+          set -eu
+          bash scripts/ci/changed-skills.sh --tag "${INTERIOR_VERSION}" ${SKILL_DIRS} > .ci-changed-skills
+          if [ -s .ci-changed-skills ]; then
+            echo "本次需要发布的 Skill："
+            sed 's/^/  /' .ci-changed-skills
+            echo "##[set-output SKILLS_CHANGED=true]"
+          else
+            echo "自上一个发布 Tag 以来没有 Skill 变更，跳过发布"
+            echo "##[set-output SKILLS_CHANGED=false]"
+          fi
+        exports:
+          SKILLS_CHANGED: SKILLS_CHANGED
+
       # 判断在「检查发布平台 Token」里做完了，这里只按布尔值决定 stage 跑不跑
       - name: 验证 SkillHub CLI
         if: |
-          [ "$SKILLHUB_ENABLED" = "true" ]
+          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -167,15 +189,15 @@
       # 版本直接用 release-version 的 version 输出（已去掉 v / V 前缀），逐个 Skill 同步。
       - name: 同步 Skill 版本
         if: |
-          [ "$SKILLHUB_ENABLED" = "true" ]
+          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" $(cat .ci-changed-skills)
 
       - name: 登录 SkillHub
         if: |
-          [ "$SKILLHUB_ENABLED" = "true" ]
+          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -184,17 +206,17 @@
 
       - name: 预检 Skill
         if: |
-          [ "$SKILLHUB_ENABLED" = "true" ]
+          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          for skill_dir in ${SKILL_DIRS}; do
+          for skill_dir in $(cat .ci-changed-skills); do
             skillhub publish "${skill_dir}" --dry-run
           done
 
       - name: 发布 Skill
         if: |
-          [ "$SKILLHUB_ENABLED" = "true" ]
+          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -205,7 +227,7 @@
             skillhub publish "$1" --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
           }
           first=1
-          for skill_dir in ${SKILL_DIRS}; do
+          for skill_dir in $(cat .ci-changed-skills); do
             if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
             publish_one "${skill_dir}" || {
               echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
@@ -236,9 +258,27 @@
       - *await_version_gate
       - *await_publish_config
 
-      - name: 验证 ClawHub CLI
+      # 与上一个发布 Tag 比较，取出有变更的 Skill 目录；清单写进工作区文件，布尔值导出给后续 if。
+      - name: 筛选变更的 Skill
         if: |
           [ "$CLAWHUB_ENABLED" = "true" ]
+        script: |
+          set -eu
+          bash scripts/ci/changed-skills.sh --tag "${INTERIOR_VERSION}" ${SKILL_DIRS} > .ci-changed-skills
+          if [ -s .ci-changed-skills ]; then
+            echo "本次需要发布的 Skill："
+            sed 's/^/  /' .ci-changed-skills
+            echo "##[set-output SKILLS_CHANGED=true]"
+          else
+            echo "自上一个发布 Tag 以来没有 Skill 变更，跳过发布"
+            echo "##[set-output SKILLS_CHANGED=false]"
+          fi
+        exports:
+          SKILLS_CHANGED: SKILLS_CHANGED
+
+      - name: 验证 ClawHub CLI
+        if: |
+          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -247,13 +287,14 @@
       # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
       - name: 同步 Skill 版本
         if: |
-          [ "$CLAWHUB_ENABLED" = "true" ]
+          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
+          skill_dirs="$(cat .ci-changed-skills)"
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${skill_dirs}
           : > "${SKILLS_TABLE}"
-          for skill_dir in ${SKILL_DIRS}; do
+          for skill_dir in ${skill_dirs}; do
             skill_file="${skill_dir}/SKILL.md"
             if [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
@@ -271,7 +312,7 @@
 
       - name: 登录 ClawHub
         if: |
-          [ "$CLAWHUB_ENABLED" = "true" ]
+          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -280,7 +321,7 @@
 
       - name: 预检 Skill
         if: |
-          [ "$CLAWHUB_ENABLED" = "true" ]
+          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -301,7 +342,7 @@
 
       - name: 发布 Skill
         if: |
-          [ "$CLAWHUB_ENABLED" = "true" ]
+          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -352,9 +393,27 @@
       - *await_version_gate
       - *await_publish_config
 
-      - name: 验证 360 Secure SkillHub CLI
+      # 与上一个发布 Tag 比较，取出有变更的 Skill 目录；清单写进工作区文件，布尔值导出给后续 if。
+      - name: 筛选变更的 Skill
         if: |
           [ "$SECURE_SKILLS_ENABLED" = "true" ]
+        script: |
+          set -eu
+          bash scripts/ci/changed-skills.sh --tag "${INTERIOR_VERSION}" ${SKILL_DIRS} > .ci-changed-skills
+          if [ -s .ci-changed-skills ]; then
+            echo "本次需要发布的 Skill："
+            sed 's/^/  /' .ci-changed-skills
+            echo "##[set-output SKILLS_CHANGED=true]"
+          else
+            echo "自上一个发布 Tag 以来没有 Skill 变更，跳过发布"
+            echo "##[set-output SKILLS_CHANGED=false]"
+          fi
+        exports:
+          SKILLS_CHANGED: SKILLS_CHANGED
+
+      - name: 验证 360 Secure SkillHub CLI
+        if: |
+          [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -363,13 +422,14 @@
       # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
       - name: 同步 Skill 版本
         if: |
-          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+          [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${SKILL_DIRS}
+          skill_dirs="$(cat .ci-changed-skills)"
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" ${skill_dirs}
           : > "${SKILLS_TABLE}"
-          for skill_dir in ${SKILL_DIRS}; do
+          for skill_dir in ${skill_dirs}; do
             skill_file="${skill_dir}/SKILL.md"
             if [ "$(grep -c '^slug:' "${skill_file}")" -ne 1 ] || \
                [ "$(grep -c '^displayName:' "${skill_file}")" -ne 1 ]; then
@@ -387,7 +447,7 @@
 
       - name: 登录 360 Secure SkillHub
         if: |
-          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+          [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -397,7 +457,7 @@
       # secure-skills publish 没有 --dry-run，无预检可用，直接发布
       - name: 发布 Skill
         if: |
-          [ "$SECURE_SKILLS_ENABLED" = "true" ]
+          [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
@@ -422,7 +482,8 @@
             }
           done < "${SKILLS_TABLE}"
 
-  # 把每个 Skill 打成 .tar.gz / .zip，用官方 attachments 插件上传到对应 Release。
+  # 把本次有变更的 Skill 打成 .tar.gz / .zip，用官方 attachments 插件上传到对应 Release。
+  # 与发布一致：自上一个发布 Tag 以来没变更的 Skill 不再重复打包（它的压缩包在旧 Release 里）。
   # 不判断版本号与 Release 是否存在，各步骤 allowFailure，失败不影响流水线。
   - name: 上传 Skill 压缩包到 Release
     runner:
@@ -431,21 +492,39 @@
       image: docker.cnb.cool/dtapp/node/skill:26.14.0
     stages:
       - *await_version_gate
+      # 候选目录由脚本自动发现 skills/*/SKILL.md；清单写进工作区文件，布尔值导出给后续 if。
+      - name: 筛选变更的 Skill
+        allowFailure: true
+        script: |
+          set -eu
+          bash scripts/ci/changed-skills.sh --tag "${INTERIOR_VERSION}" > .ci-changed-skills
+          if [ -s .ci-changed-skills ]; then
+            echo "本次需要打包的 Skill："
+            sed 's/^/  /' .ci-changed-skills
+            echo "##[set-output SKILLS_CHANGED=true]"
+          else
+            echo "自上一个发布 Tag 以来没有 Skill 变更，跳过打包"
+            echo "##[set-output SKILLS_CHANGED=false]"
+          fi
+        exports:
+          SKILLS_CHANGED: SKILLS_CHANGED
       - name: 同步 Skill 版本
+        if: |
+          [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}"
+          bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" $(cat .ci-changed-skills)
       - name: 打包 Skill
+        if: |
+          [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         script: |
           set -eu
-          # 自动发现所有带 SKILL.md 的目录，新增 Skill 变体无需再登记清单
           archive_dir="$(pwd)/.ci-skill-archives"
           mkdir -p "$archive_dir"
-          for skill_file in skills/*/SKILL.md; do
-            [ -f "$skill_file" ] || continue
-            skill_dir="$(dirname "$skill_file")"
+          for skill_dir in $(cat .ci-changed-skills); do
+            [ -f "${skill_dir}/SKILL.md" ] || continue
             skill_name="$(basename "$skill_dir")"
             parent="$(dirname "$skill_dir")"
             base="${archive_dir}/${skill_name}-${INTERIOR_VERSION_NUMBER}"
@@ -461,6 +540,8 @@
             fi
           done
       - name: 上传压缩包到 Release
+        if: |
+          [ "$SKILLS_CHANGED" = "true" ]
         allowFailure: true
         image: cnbcool/attachments:latest
         settings:
