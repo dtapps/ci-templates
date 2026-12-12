@@ -28,7 +28,7 @@
 #           .wails/build/setup/darwin-arm64/artifacts/wake-demo.app
 #   windows .wails/build/setup/windows-amd64/artifacts/wake-demo.exe
 #           .wails/build/setup/windows-arm64/artifacts/wake-demo.exe
-# 载荷打包为 release/update-<APP>-<RawVersion>-<os>-<arch>.<ext>：linux 用 tar.gz（内含 <APP>），
+# 载荷打包为 release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>：linux 用 tar.gz（内含 <APP>），
 # darwin / windows 用 zip（内含 <APP>.app / <APP>.exe）；压缩包内单一顶层条目，符合更新器要求。
 # 载荷本身可以是已压缩的二进制，hook 只打包、不改动源内容。
 # before.hooks 复制安装包并打包载荷；只读 .wails/build/setup 下的载荷，不调用 wails3、不编译。
@@ -75,23 +75,23 @@ before:
       if [ -n "$f" ]; then cp "$f" "release/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64-installer.exe"; fi'
     - sh -c 'f=$(find "{{ .Env.WAKE_OUTPUT }}/windows-arm64" -maxdepth 1 -type f -name "*.msix" -print | head -n 1); if [
       -n "$f" ]; then cp "$f" "release/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64.msix"; fi'
-    - sh -c 'f=".wails/build/setup/linux-amd64/artifacts/{{ .Env.APP_NAME }}"; if [ -e "$f" ]; then tar -czf "release/update-{{
+    - sh -c 'f=".wails/build/setup/linux-amd64/artifacts/{{ .Env.APP_NAME }}"; if [ -e "$f" ]; then tar -czf "release/updater-{{
       .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-amd64.tar.gz" -C ".wails/build/setup/linux-amd64/artifacts" "{{ .Env.APP_NAME
       }}"; fi'
-    - sh -c 'f=".wails/build/setup/linux-arm64/artifacts/{{ .Env.APP_NAME }}"; if [ -e "$f" ]; then tar -czf "release/update-{{
+    - sh -c 'f=".wails/build/setup/linux-arm64/artifacts/{{ .Env.APP_NAME }}"; if [ -e "$f" ]; then tar -czf "release/updater-{{
       .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-arm64.tar.gz" -C ".wails/build/setup/linux-arm64/artifacts" "{{ .Env.APP_NAME
       }}"; fi'
     - sh -c 'd=$(pwd); f=".wails/build/setup/darwin-amd64/artifacts/{{ .Env.APP_NAME }}.app"; if [ -e "$f" ]; then (cd ".wails/build/setup/darwin-amd64/artifacts"
-      && zip -qr "$d/release/update-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-amd64.zip" "{{ .Env.APP_NAME }}.app");
+      && zip -qr "$d/release/updater-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-amd64.zip" "{{ .Env.APP_NAME }}.app");
       fi'
     - sh -c 'd=$(pwd); f=".wails/build/setup/darwin-arm64/artifacts/{{ .Env.APP_NAME }}.app"; if [ -e "$f" ]; then (cd ".wails/build/setup/darwin-arm64/artifacts"
-      && zip -qr "$d/release/update-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-arm64.zip" "{{ .Env.APP_NAME }}.app");
+      && zip -qr "$d/release/updater-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-arm64.zip" "{{ .Env.APP_NAME }}.app");
       fi'
     - sh -c 'd=$(pwd); f=".wails/build/setup/windows-amd64/artifacts/{{ .Env.APP_NAME }}.exe"; if [ -e "$f" ]; then (cd ".wails/build/setup/windows-amd64/artifacts"
-      && zip -qr "$d/release/update-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-amd64.zip" "{{ .Env.APP_NAME }}.exe");
+      && zip -qr "$d/release/updater-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-amd64.zip" "{{ .Env.APP_NAME }}.exe");
       fi'
     - sh -c 'd=$(pwd); f=".wails/build/setup/windows-arm64/artifacts/{{ .Env.APP_NAME }}.exe"; if [ -e "$f" ]; then (cd ".wails/build/setup/windows-arm64/artifacts"
-      && zip -qr "$d/release/update-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64.zip" "{{ .Env.APP_NAME }}.exe");
+      && zip -qr "$d/release/updater-{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-arm64.zip" "{{ .Env.APP_NAME }}.exe");
       fi'
 
 builds:
@@ -107,4 +107,4 @@ checksum:
     - glob: 'release/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-linux-*'
     - glob: 'release/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-darwin-*'
     - glob: 'release/{{ .Env.APP_NAME }}-{{ .Env.RAW_VERSION }}-windows-*'
-    - glob: 'release/update-*'
+    - glob: 'release/updater-*'

@@ -34,7 +34,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
-- `references/goreleaser.yaml`：GoReleaser 配置模板，含 `before.hooks` 复制 / 打包到 `release/` 的条目与 `checksum.extra_files`；把 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 已产出的安装包按契约名复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，并用 hook 内联的 `tar` / `zip` 把 `.wails/build/setup/<os>-<arch>/artifacts/` 下的升级器载荷做成 `release/update-<APP>-<RawVersion>-<os>-<arch>.<ext>`，再生成 `dist/SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
+- `references/goreleaser.yaml`：GoReleaser 配置模板，含 `before.hooks` 复制 / 打包到 `release/` 的条目与 `checksum.extra_files`；把 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 已产出的安装包按契约名复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，并用 hook 内联的 `tar` / `zip` 把 `.wails/build/setup/<os>-<arch>/artifacts/` 下的升级器载荷做成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，再生成 `dist/SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
 - `references/Makefile.md`：完整 Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含版本变量块（必须原样保留）与 `wake-build` / `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `<APP>` 后即可用。扩展点：`WAILS3_LDFLAGS` 注入链接期 `-X`、`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数。
 - `scripts/sync-wails3-version.sh`：把 `RAW_VERSION` 写入 `wails.yaml` 的 `project.version`，由 `wake-build` 在 `wails3 build` 之前调用；放到项目的 `scripts/` 下。
 - `scripts/sync-wails3-ldflags.sh`：把 `WAILS3_LDFLAGS` 写进 `wails.yaml` 顶格 `build:` 下的 `build.ldflags`，同样由 `wake-build` 在 `wails3 build` 之前调用；`WAILS3_LDFLAGS` 为空时只打印跳过、不改文件。只动 `build.ldflags`，`targets.<os>/<arch>.ldflags` 与 `binaries.*.ldflags` 原样保留。
@@ -46,7 +46,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 1.2 **编译与安装包由 Wake 完成**：`WAILS_EXP_USE_WAKE=1 wails3 build setup`（`setup` 是 Makefile 的 `WAKE_PROFILE ?= setup` 默认值）根据 `wails.yaml` 的 `formats` 把安装包发布到 `build.output` 下的 `<os>-<arch>/` 目录。Makefile 用 `WAKE_OUTPUT ?= bin` 指定同一目录并注入给 GoReleaser；改目录时 `WAKE_OUTPUT` 必须与 `wails.yaml` 的 `build.output` 一致。
 
-1.3 **GoReleaser 只复制现有文件并把载荷打包后落到 `release/`**：把 `<WAKE_OUTPUT>/<os>-<arch>/` 里的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，用 `before.hooks` 内联的 `tar` / `zip` 把 `.wails/build/setup/<os>-<arch>/artifacts/` 里的升级器载荷打成 `release/update-<APP>-<RawVersion>-<os>-<arch>.<ext>`，并生成 `dist/SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令；唯一读取 `.wails/` 的地方是升级器载荷。
+1.3 **GoReleaser 只复制现有文件并把载荷打包后落到 `release/`**：把 `<WAKE_OUTPUT>/<os>-<arch>/` 里的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，用 `before.hooks` 内联的 `tar` / `zip` 把 `.wails/build/setup/<os>-<arch>/artifacts/` 里的升级器载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，并生成 `dist/SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令；唯一读取 `.wails/` 的地方是升级器载荷。
 
 1.4 命名模板、目录结构、版本写法属于契约内容，不得调整。
 
@@ -54,7 +54,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 1.6 校验文件的覆盖范围按本次实际产出的文件计算（§5）。
 
-1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，实现时由项目名替换。安装包文件名以 `<APP>` 开头，例如 `<APP>-<RawVersion>-linux-amd64.deb`；升级器载荷文件名以 `update-` 开头，例如 `update-<APP>-<RawVersion>-linux-amd64.tar.gz`。
+1.7 文档中不出现具体产品名：`<APP>` 表示主程序名，实现时由项目名替换。安装包文件名以 `<APP>` 开头，例如 `<APP>-<RawVersion>-linux-amd64.deb`；升级器载荷文件名以 `updater-` 开头，例如 `updater-<APP>-<RawVersion>-linux-amd64.tar.gz`。
 
 ## 2. 平台矩阵
 
@@ -89,7 +89,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 2.7 产物集合按声明取，不补齐、不生成占位文件。
 
-2.8 升级器载荷由 Wake 写到 `.wails/build/setup/<os>-<arch>/artifacts/`，与 `formats` 无关：linux 为无扩展名主程序 `<APP>`，darwin 为 `<APP>.app` 目录，windows 为 `<APP>.exe`。hook 直接从该目录打包，包内只有载荷一个顶层条目：linux → `update-<APP>-<RawVersion>-linux-<arch>.tar.gz`（内含 `<APP>`），darwin → `.zip`（内含 `<APP>.app`），windows → `.zip`（内含 `<APP>.exe`）。载荷不存在时对应 hook 跳过，不补占位文件；`.wails/build/setup` 对应默认的 `WAKE_PROFILE ?= setup`，换 profile 时需同步改模板里的载荷路径。
+2.8 升级器载荷由 Wake 写到 `.wails/build/setup/<os>-<arch>/artifacts/`，与 `formats` 无关：linux 为无扩展名主程序 `<APP>`，darwin 为 `<APP>.app` 目录，windows 为 `<APP>.exe`。hook 直接从该目录打包，包内只有载荷一个顶层条目：linux → `updater-<APP>-<RawVersion>-linux-<arch>.tar.gz`（内含 `<APP>`），darwin → `.zip`（内含 `<APP>.app`），windows → `.zip`（内含 `<APP>.exe`）。载荷不存在时对应 hook 跳过，不补占位文件；`.wails/build/setup` 对应默认的 `WAKE_PROFILE ?= setup`，换 profile 时需同步改模板里的载荷路径。
 
 ## 3. 版本规则
 
@@ -178,23 +178,23 @@ WAILS3_LDFLAGS = -X main.version=$(GORELEASER_RAW_VERSION) -X main.channel=stabl
 
 ### 4.1 Linux（完整矩阵 12 项）
 
-| 产物        | 源文件名（示例）                                                | 产物文件名                                             |
-|-------------|-----------------------------------------------------------------|--------------------------------------------------------|
-| appimage    | `<APP>-{amd64,arm64}.AppImage`                                  | `<APP>-<RawVersion>-linux-{amd64,arm64}.AppImage`      |
-| deb         | `<APP>_<RawVersion>_{amd64,arm64}.deb`                          | `<APP>-<RawVersion>-linux-{amd64,arm64}.deb`           |
-| rpm         | `<APP>-<RawVersion>.{amd64,arm64}.rpm`                          | `<APP>-<RawVersion>-linux-{amd64,arm64}.rpm`           |
-| pkg.tar.zst | `<APP>-<RawVersion>-{amd64,arm64}.pkg.tar.zst`                  | `<APP>-<RawVersion>-linux-{amd64,arm64}.pkg.tar.zst`   |
-| xbps        | `<APP>-<version-with-dashes-as-tildes>_1.{x86_64,aarch64}.xbps` | `<APP>-<RawVersion>-linux-{amd64,arm64}.xbps`          |
-| 升级器载荷  | `linux-{amd64,arm64}/artifacts/<APP>`                           | `update-<APP>-<RawVersion>-linux-{amd64,arm64}.tar.gz` |
+| 产物        | 源文件名（示例）                                                | 产物文件名                                              |
+|-------------|-----------------------------------------------------------------|---------------------------------------------------------|
+| appimage    | `<APP>-{amd64,arm64}.AppImage`                                  | `<APP>-<RawVersion>-linux-{amd64,arm64}.AppImage`       |
+| deb         | `<APP>_<RawVersion>_{amd64,arm64}.deb`                          | `<APP>-<RawVersion>-linux-{amd64,arm64}.deb`            |
+| rpm         | `<APP>-<RawVersion>.{amd64,arm64}.rpm`                          | `<APP>-<RawVersion>-linux-{amd64,arm64}.rpm`            |
+| pkg.tar.zst | `<APP>-<RawVersion>-{amd64,arm64}.pkg.tar.zst`                  | `<APP>-<RawVersion>-linux-{amd64,arm64}.pkg.tar.zst`    |
+| xbps        | `<APP>-<version-with-dashes-as-tildes>_1.{x86_64,aarch64}.xbps` | `<APP>-<RawVersion>-linux-{amd64,arm64}.xbps`           |
+| 升级器载荷  | `linux-{amd64,arm64}/artifacts/<APP>`                           | `updater-<APP>-<RawVersion>-linux-{amd64,arm64}.tar.gz` |
 
 Linux 各 `formats` 的要求见 §2.3；未声明的格式不产出，也不补占位文件。`xbps` 的源版本把 `-` 改写为 `~`，源架构名按 `amd64 → x86_64`、`arm64 → aarch64` 映射，产物文件名仍统一用 `RawVersion` 与 `amd64` / `arm64`。
 
 ### 4.2 darwin（完整矩阵 4 项）
 
-| 产物       | 源文件名（示例）                                       | 产物文件名                                           |
-|------------|--------------------------------------------------------|------------------------------------------------------|
-| dmg        | `<WAKE_OUTPUT>/darwin-{amd64,arm64}/` 下的 `<APP>.dmg` | `<APP>-<RawVersion>-darwin-{amd64,arm64}.dmg`        |
-| 升级器载荷 | `darwin-{amd64,arm64}/artifacts/<APP>.app`             | `update-<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` |
+| 产物       | 源文件名（示例）                                       | 产物文件名                                            |
+|------------|--------------------------------------------------------|-------------------------------------------------------|
+| dmg        | `<WAKE_OUTPUT>/darwin-{amd64,arm64}/` 下的 `<APP>.dmg` | `<APP>-<RawVersion>-darwin-{amd64,arm64}.dmg`         |
+| 升级器载荷 | `darwin-{amd64,arm64}/artifacts/<APP>.app`             | `updater-<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` |
 
 ### 4.3 windows（完整矩阵 6 项）
 
@@ -202,7 +202,7 @@ Linux 各 `formats` 的要求见 §2.3；未声明的格式不产出，也不补
 |------------|-------------------------------------------------------------------|----------------------------------------------------------|
 | exe        | `<WAKE_OUTPUT>/windows-{amd64,arm64}/` 下的 `<APP>-installer.exe` | `<APP>-<RawVersion>-windows-{amd64,arm64}-installer.exe` |
 | msix       | `<WAKE_OUTPUT>/windows-{amd64,arm64}/` 下的 `<APP>.msix`          | `<APP>-<RawVersion>-windows-{amd64,arm64}.msix`          |
-| 升级器载荷 | `windows-{amd64,arm64}/artifacts/<APP>.exe`                       | `update-<APP>-<RawVersion>-windows-{amd64,arm64}.zip`    |
+| 升级器载荷 | `windows-{amd64,arm64}/artifacts/<APP>.exe`                       | `updater-<APP>-<RawVersion>-windows-{amd64,arm64}.zip`   |
 
 ### 4.4 校验文件（1）
 
@@ -212,7 +212,7 @@ SHA256SUMS
 
 必须覆盖本次产出的全部文件（完整矩阵下为除自身外的 22 项）。
 
-升级器载荷已打包为单个 `.tar.gz` / `.zip` 文件，`release/update-*` 在 `SHA256SUMS` 里逐包占一行，不存在目录展开或同名内部条目互相覆盖的问题。
+升级器载荷已打包为单个 `.tar.gz` / `.zip` 文件，`release/updater-*` 在 `SHA256SUMS` 里逐包占一行，不存在目录展开或同名内部条目互相覆盖的问题。
 
 ## 5. 完整性校验
 
@@ -228,15 +228,15 @@ VERSION=<tag> make goreleaser-release
 ```
 
 1. **构建**：`wake-build` 先跑 `scripts/sync-wails3-version.sh` 写 `project.version`，再跑 `scripts/sync-wails3-ldflags.sh` 把 `WAILS3_LDFLAGS` 写进 `build.ldflags`（为空则不改），最后 `WAILS_EXP_USE_WAKE=1 wails3 build setup`，安装包由 Wake 发布到 `<WAKE_OUTPUT>/<os>-<arch>/`。
-2. **复制与打包**：GoReleaser 的 `before.hooks` 先清空并重建 `release/`，再用 `cp` 把 `<WAKE_OUTPUT>/<os>-<arch>/` 下的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，再用内联的 `tar` / `zip`（linux 用 `tar -C`，darwin / windows 在 artifacts 目录里 `cd` 后 `zip`）把 `.wails/build/setup/<os>-<arch>/artifacts/` 下的载荷打成 `release/update-<APP>-<RawVersion>-<os>-<arch>.<ext>`；Wake 的 `<WAKE_OUTPUT>` 与 `.wails/` 工作区均保持原样。
-3. **校验**：`checksum.extra_files` 只选中 `release/` 里的文件（安装包三类 glob 加 `release/update-*` 一条），生成 `dist/SHA256SUMS`。GoReleaser 2.20.2 在 `before.hooks` 后仍要求 `dist/` 为空，所以产物不写入 `dist/`；`--clean` 只清空 `dist/`，必须在构建之后跑。
+2. **复制与打包**：GoReleaser 的 `before.hooks` 先清空并重建 `release/`，再用 `cp` 把 `<WAKE_OUTPUT>/<os>-<arch>/` 下的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，再用内联的 `tar` / `zip`（linux 用 `tar -C`，darwin / windows 在 artifacts 目录里 `cd` 后 `zip`）把 `.wails/build/setup/<os>-<arch>/artifacts/` 下的载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`；Wake 的 `<WAKE_OUTPUT>` 与 `.wails/` 工作区均保持原样。
+3. **校验**：`checksum.extra_files` 只选中 `release/` 里的文件（安装包三类 glob 加 `release/updater-*` 一条），生成 `dist/SHA256SUMS`。GoReleaser 2.20.2 在 `before.hooks` 后仍要求 `dist/` 为空，所以产物不写入 `dist/`；`--clean` 只清空 `dist/`，必须在构建之后跑。
 4. 每个系统把自己的 `release/` 产物与 `dist/SHA256SUMS` 上传为 CI artifact。
 
 ## 7. 多版本号升级对比规则
 
-7.1 对比由更新器提供程序完成，不是扫描 `update-*` 文件挑最高版本：它用本次 release 的 tag 与客户端 `CurrentVersion` 调 `semver.IsNewer(tag, CurrentVersion)`。本模板的 `CurrentVersion` 必须传 RawVersion（tag 去掉 `v`）；tag 的 `v` 前缀由提供程序统一处理，`update-` 前缀、平台、架构、扩展名都不参与对比。
+7.1 对比由更新器提供程序完成，不是扫描 `updater-*` 文件挑最高版本：它用本次 release 的 tag 与客户端 `CurrentVersion` 调 `semver.IsNewer(tag, CurrentVersion)`。本模板的 `CurrentVersion` 必须传 RawVersion（tag 去掉 `v`）；tag 的 `v` 前缀由提供程序统一处理，`updater-` 前缀、平台、架构、扩展名都不参与对比。
 
-7.2 同一次发布的 6 个 `update-*` 必须全部对应同一个 tag / RawVersion。提供程序按平台 + 架构匹配资产，一个 Release 里混放不同版本的载荷会让它选错包；旧版本留在旧 Release 里，不要混进本次发布，也不要改写版本号。
+7.2 同一次发布的 6 个 `updater-*` 必须全部对应同一个 tag / RawVersion。提供程序按平台 + 架构匹配资产，一个 Release 里混放不同版本的载荷会让它选错包；旧版本留在旧 Release 里，不要混进本次发布，也不要改写版本号。
 
 7.3 版本先后按 SemVer 2.0.0（`golang.org/x/mod/semver`）优先级：
 
@@ -251,4 +251,4 @@ VERSION=<tag> make goreleaser-release
 
 7.6 `IsNewer` 严格大于才更新，相等或更小返回「无更新」，不做降级；`SkipVersion` 指定的版本视为已是最新。
 
-7.7 对比只决定是否下载，不参与文件名拼接。下载文件名必须用 §4 的模板逐字拼出 `update-<APP>-<RawVersion>-<os>-<arch>.<ext>`，否则 404。
+7.7 对比只决定是否下载，不参与文件名拼接。下载文件名必须用 §4 的模板逐字拼出 `updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，否则 404。
