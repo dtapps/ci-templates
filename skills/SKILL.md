@@ -6,6 +6,8 @@
 |-----------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
 | [GoReleaser 打包规范](goreleaser-packaging-spec/SKILL.md)                                                       | 定义 GoReleaser 打包产物的命名模板、版本写法、包内元数据与校验规则，覆盖归档、deb、rpm、apk 与 pkg.tar.zst。                             |
 | [GoReleaser 打包规范（全部架构）](goreleaser-packaging-spec-all-arch/SKILL.md)                                  | 通用规范的全架构变体：linux 13 个、darwin 2 个、windows 3 个 `GOARCH`，按 OS 分条目构建，覆盖归档与 Linux 包格式契约。                   |
+| [GoReleaser 打包规范（全部架构 CLI）](goreleaser-packaging-spec-all-arch-cli/SKILL.md)                          | 全架构变体的 CLI 子集：linux 13 个、darwin 2 个、windows 3 个 `GOARCH`，按 OS 分条目构建；只出归档与 `SHA256SUMS`。                      |
+| [GoReleaser 打包规范（CLI）](goreleaser-packaging-spec-cli/SKILL.md)                                            | 通用规范的 CLI 子集：linux / darwin / windows 各 amd64、arm64 共 6 个组合；只出归档与 `SHA256SUMS`，按 OS 分条目构建。                   |
 | [GoReleaser 打包规范（含 fpk）](goreleaser-packaging-spec-with-fpk/SKILL.md)                                    | 在通用打包规范基础上增加 fpk（fnOS）格式的产物命名、manifest 版本换算与校验规则；apk 部分的规则与通用规范一致。                          |
 | [GoReleaser 打包规范（仅 Linux）](goreleaser-packaging-spec-linux-only/SKILL.md)                                | 通用规范的 Linux 子集：只保留 linux/amd64、linux/arm64 两个组合，覆盖归档、deb、rpm、apk、pkg.tar.zst，不含 darwin / windows。           |
 | [GoReleaser 打包规范（仅 Linux，含 fpk）](goreleaser-packaging-spec-linux-only-with-fpk/SKILL.md)               | 仅 Linux 的 fpk 子集：在仅 Linux 规范上增加 fpk（fnOS）格式，覆盖归档、deb、rpm、apk、pkg.tar.zst 与 fpk；不含 darwin / windows。        |
