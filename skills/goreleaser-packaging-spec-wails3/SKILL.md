@@ -38,7 +38,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 - `references/Makefile.md`：完整 Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含版本变量块（必须原样保留）与 `wake-build` / `goreleaser-snapshot` / `goreleaser-release` 目标。替换 `<APP>` 后即可用。扩展点：`WAILS3_LDFLAGS` 注入链接期 `-X`、`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数。
 - `scripts/sync-wails3-version.sh`：把 `RAW_VERSION` 写入 `wails.yaml` 的 `project.version`，由 `wake-build` 在 `wails3 build` 之前调用；放到项目的 `scripts/` 下。
 - `scripts/sync-wails3-ldflags.sh`：把 `WAILS3_LDFLAGS` 写进 `wails.yaml` 顶格 `build:` 下的 `build.ldflags`，同样由 `wake-build` 在 `wails3 build` 之前调用；`WAILS3_LDFLAGS` 为空时只打印跳过、不改文件。只动 `build.ldflags`，`targets.<os>/<arch>.ldflags` 与 `binaries.*.ldflags` 原样保留。
-- 以上文件需保持口径一致：产物文件名只从 `APP_NAME` 与 `RAW_VERSION` 取，系统 / 架构写死在 `before.hooks` 的二十二条命令里（16 条安装包 `cp` + 6 条内联打包命令）；不生成 `manifest.json`，不改 `<WAKE_OUTPUT>`。
+- 以上文件需保持口径一致：产物文件名只从 `APP_NAME` 与 `RAW_VERSION` 取，系统 / 架构写死在 `before.hooks` 的二十二条命令里（16 条安装包 `cp` + 6 条内联打包命令）；不改 `<WAKE_OUTPUT>`。
 
 ## 1. 范围与约束
 
@@ -105,6 +105,8 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 | Alpha    | `v1.2.3-alpha.1`          | 预发布，序号从 1 开始                            |
 | nightly  | `v1.2.3-nightly.20260101` | 预发布段的日期固定为 `YYYYMMDD`                  |
 | 时间戳版 | `v20260101123456`         | 未提供版本号时生成，`YYYYMMDDHHmmss`，按本地时区 |
+
+时间戳版在 SemVer 下会被解释为 `YYYYMMDDHHmmss.0.0`（主版本号极大），更新器会把它排在所有常规 `X.Y.Z` 之上（见 §7.4）。
 
 ### 3.2 版本写法：统一 RawVersion，不做格式分叉
 
@@ -229,3 +231,24 @@ VERSION=<tag> make goreleaser-release
 2. **复制与打包**：GoReleaser 的 `before.hooks` 先清空并重建 `release/`，再用 `cp` 把 `<WAKE_OUTPUT>/<os>-<arch>/` 下的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`，再用内联的 `tar` / `zip`（linux 用 `tar -C`，darwin / windows 在 artifacts 目录里 `cd` 后 `zip`）把 `.wails/build/setup/<os>-<arch>/artifacts/` 下的载荷打成 `release/update-<APP>-<RawVersion>-<os>-<arch>.<ext>`；Wake 的 `<WAKE_OUTPUT>` 与 `.wails/` 工作区均保持原样。
 3. **校验**：`checksum.extra_files` 只选中 `release/` 里的文件（安装包三类 glob 加 `release/update-*` 一条），生成 `dist/SHA256SUMS`。GoReleaser 2.20.2 在 `before.hooks` 后仍要求 `dist/` 为空，所以产物不写入 `dist/`；`--clean` 只清空 `dist/`，必须在构建之后跑。
 4. 每个系统把自己的 `release/` 产物与 `dist/SHA256SUMS` 上传为 CI artifact。
+
+## 7. 多版本号升级对比规则
+
+7.1 对比由更新器提供程序完成，不是扫描 `update-*` 文件挑最高版本：它用本次 release 的 tag 与客户端 `CurrentVersion` 调 `semver.IsNewer(tag, CurrentVersion)`。本模板的 `CurrentVersion` 必须传 RawVersion（tag 去掉 `v`）；tag 的 `v` 前缀由提供程序统一处理，`update-` 前缀、平台、架构、扩展名都不参与对比。
+
+7.2 同一次发布的 6 个 `update-*` 必须全部对应同一个 tag / RawVersion。提供程序按平台 + 架构匹配资产，一个 Release 里混放不同版本的载荷会让它选错包；旧版本留在旧 Release 里，不要混进本次发布，也不要改写版本号。
+
+7.3 版本先后按 SemVer 2.0.0（`golang.org/x/mod/semver`）优先级：
+
+1. 合法版本形如 `MAJOR[.MINOR[.PATCH]]`，可带 `-预发布` 与 `+元数据`；省略的段按 0 处理，元数据忽略，`v` 前缀有无等价。
+2. 主版本、次版本、补丁号逐段作数值比较。
+3. 无预发布高于有预发布。
+4. 预发布按点分段逐段比：数字段按数值、字母段按字典序，数字段低于字母段，前缀相同则段数多的更高。因此 §3.1 四类预发布的实际顺序是 `rc` > `nightly` > `beta` > `alpha`，同类再按序号 / 日期数值比。
+
+7.4 时间戳版 `YYYYMMDDHHmmss`（§3.1）会被 `x/mod/semver` 解析成 `<时间戳>.0.0`，仍是合法版本。因为主版本号是 14 位数字，它高于任何常规 `X.Y.Z`；两个时间戳版之间按数值比较，后生成的更高。因此一旦从常规版本升级到时间戳版，就不会再自动降回常规版本。需要持续自动升级的发布应始终用 `X.Y.Z` 形态（含预发布），时间戳版只用于一次性构建标识。
+
+7.5 预发布还受提供程序配置约束：默认 `Prerelease: false` 只查 `/releases/latest`，完全看不到 rc / beta / alpha / nightly；要升级到预发布必须设 `Prerelease: true`，此时它取 releases 列表里第一个非 draft 项（按 API 顺序，不保证是 semver 最高），发布流程必须保证目标预发布位于列表首项。
+
+7.6 `IsNewer` 严格大于才更新，相等或更小返回「无更新」，不做降级；`SkipVersion` 指定的版本视为已是最新。
+
+7.7 对比只决定是否下载，不参与文件名拼接。下载文件名必须用 §4 的模板逐字拼出 `update-<APP>-<RawVersion>-<os>-<arch>.<ext>`，否则 404。
