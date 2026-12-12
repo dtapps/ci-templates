@@ -551,7 +551,7 @@
             - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.tar.gz'
             - './.ci-skill-archives/*-${INTERIOR_VERSION_NUMBER}.zip'
 
-'**':
+main:
   web_trigger_release_skill: *trigger_release_skill
   # 供 publish 流水线用 cnb:trigger 触发（event 必须以 api_trigger 开头）。
   api_trigger_skill: *trigger_release_skill
