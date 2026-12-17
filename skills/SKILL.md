@@ -1,6 +1,6 @@
 # Skills 索引
 
-> 以下规范均**仅用于 Golang（Go）项目**的 GoReleaser 打包，非 Go 项目不适用。除 Wails3 规范外，所有变体都含默认关闭的 UPX 配置，开启方式见各 SKILL 的「UPX 压缩」章节。
+> GoReleaser 系列规范均**仅用于 Golang（Go）项目**的打包，非 Go 项目不适用。除 Wails3 规范外，所有变体都含默认关闭的 UPX 配置，开启方式见各 SKILL 的「UPX 压缩」章节。 Renovate 配置规范适用于任意语言仓库的 `.github/renovate.json5`，不限 Go。
 
 | 技能                                                                                                            | 用途                                                                                                                                     |
 |-----------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------|
@@ -16,3 +16,4 @@
 | [GoReleaser 打包规范（不含 Linux）](goreleaser-packaging-spec-non-linux/SKILL.md)                               | 通用规范的桌面子集：只保留 darwin、windows 四个组合，覆盖归档；无 `nfpms`、无 Linux 版本分叉。                                           |
 | [GoReleaser 打包规范（OpenWrt）](goreleaser-packaging-spec-openwrt/SKILL.md)                                    | OpenWrt 子集：Linux 包格式只留 apk 并新增 ipk（opkg），另有通用归档；去掉 deb / rpm / pkg.tar.zst 与 darwin / windows。                  |
 | [Wails3 + GoReleaser 打包规范](goreleaser-packaging-spec-wails3/SKILL.md)                                       | 面向 Wails v3 + Wake 桌面应用：Wake 构建并发布安装包，GoReleaser 复制安装包、把升级器载荷打成 tar.gz / zip 并生成 `SHA256SUMS`。         |
+| [Renovate 配置规范](renovate-config-spec/SKILL.md)                                                              | 面向 `.github/renovate.json5`：按运行方式决定 Merge Confidence 徽章策略，固定面板文案与标签，按技术栈选择 manager 与 packageRules。      |
