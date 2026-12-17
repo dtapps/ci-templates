@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（全架构：linux + darwin + windows）。
-# 模板名：GoReleaser 打包规范（全部架构）（goreleaser-packaging-spec-all-arch）
+# 模板名：GoReleaser 打包规范（全部架构）（goreleaser-packaging-spec-all-arch）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

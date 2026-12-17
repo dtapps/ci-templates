@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（CLI：linux / darwin / windows 各 amd64 + arm64，只出归档）。
-# 模板名：GoReleaser 打包规范（CLI）（goreleaser-packaging-spec-cli）
+# 模板名：GoReleaser 打包规范（CLI）（goreleaser-packaging-spec-cli）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

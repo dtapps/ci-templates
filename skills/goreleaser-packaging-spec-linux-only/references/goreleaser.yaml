@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（仅 Linux）。
-# 模板名：GoReleaser 打包规范（仅 Linux）（goreleaser-packaging-spec-linux-only）
+# 模板名：GoReleaser 打包规范（仅 Linux）（goreleaser-packaging-spec-linux-only）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

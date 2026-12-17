@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（不含 Linux：只出 darwin / windows 归档）。
-# 模板名：GoReleaser 打包规范（不含 Linux）（goreleaser-packaging-spec-non-linux）
+# 模板名：GoReleaser 打包规范（不含 Linux）（goreleaser-packaging-spec-non-linux）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（CLI：全架构 linux + darwin + windows，只出归档）。
-# 模板名：GoReleaser 打包规范（全部架构 CLI）（goreleaser-packaging-spec-all-arch-cli）
+# 模板名：GoReleaser 打包规范（全部架构 CLI）（goreleaser-packaging-spec-all-arch-cli）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

@@ -13,6 +13,7 @@
 
 ## 通用替换项
 
+- 头部注释的 `{{version}}`：**实现时**读取 `../SKILL.md` frontmatter 的 `version` 字段，把真实值填进去（例如 `1.0.0`），最终 `renovate.json5` 里不得保留 `{{version}}` 字面量，也不得写死一个与 frontmatter 不符的版本号。
 - `commitMessagePrefix`：与 `.github/dependabot.yml` 的 `commit-message.prefix` 一致。
 - `enabledManagers`：删掉项目没有对应依赖文件的 manager。
 - `minimumReleaseAge`：**每个启用的 manager 都必须写**，且值等于 `dependabot.yml` 中该生态的 `cooldown.default-days`（gomod / actions / pip / dockerfile 为 `"0 days"`，npm 为 `"1 day"`，N>1 为 `"N days"`）。写在 `packageRules` 对应 manager 的规则里，不放顶层。模板里的值来自常见配置，落地前按目标仓库的 `dependabot.yml` 逐生态核对。

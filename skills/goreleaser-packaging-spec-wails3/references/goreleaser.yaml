@@ -1,6 +1,6 @@
 # GoReleaser 配置：Wails3（Wake）+ GoReleaser 复制到 release/ 规范。
 #
-# 模板名：Wails3（Wake）+ GoReleaser 打包规范（goreleaser-packaging-spec-wails3）
+# 模板名：Wails3（Wake）+ GoReleaser 打包规范（goreleaser-packaging-spec-wails3）{{version}}
 # RAW_VERSION 由 GORELEASER_ENV 注入，只用于产物文件名里的版本。
 # WAKE_OUTPUT 由 GORELEASER_ENV 注入，对应 wails.yaml 的 build.output（默认 bin/）。
 #

@@ -1,5 +1,5 @@
 {
-  // 模板：Renovate 配置规范（renovate-config-spec）
+  // 模板：Renovate 配置规范（renovate-config-spec）{{version}}
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // 定位：自托管运行（仓库内有调用 renovate CLI 的 workflow / CI，自带 token）。
   //       与 Dependabot 同时生效，自动创建 PR。

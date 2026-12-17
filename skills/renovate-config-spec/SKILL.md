@@ -32,7 +32,9 @@ description_en: "Defines Renovate config: merge-confidence badges by runtime, im
 
 ## 模板标识
 
-本 SKILL 对应的 `renovate.json5` 模板名为：**Renovate 配置规范（renovate-config-spec）**。项目落地时必须在 `.github/renovate.json5` 头部注释原样保留该名字，格式为 `displayName（name/slug）`；不得省略，否则后续无法追溯原始模板。
+本 SKILL 对应的 `renovate.json5` 模板名为：**Renovate 配置规范（renovate-config-spec）{{version}}**。项目落地时必须在 `.github/renovate.json5` 头部注释原样保留该名字，格式为 `displayName（name/slug）<version>`。
+
+`{{version}}` 是**动态占位**，不是字面量：**实现本模板（生成 `renovate.json5`）时，读取本 SKILL frontmatter 的 `version` 字段，把它的真实值拼入头部注释**。既不得在文档/配置里写死某个具体版本号，也不得把 `{{version}}` 字样留在最终产物里。模板名或该注释缺失会导致无法追溯原始模板。
 
 ## 第一步：确定运行方式（必须先做，不能猜）
 

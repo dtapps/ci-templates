@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（OpenWrt：归档 + ipk + apk）。
-# 模板名：GoReleaser 打包规范（OpenWrt）（goreleaser-packaging-spec-openwrt）
+# 模板名：GoReleaser 打包规范（OpenWrt）（goreleaser-packaging-spec-openwrt）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。

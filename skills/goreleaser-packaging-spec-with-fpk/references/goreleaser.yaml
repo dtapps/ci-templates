@@ -1,5 +1,5 @@
 # GoReleaser 打包配置示例（通用模板：linux + darwin + windows，含 fpk）。
-# 模板名：GoReleaser 打包规范（含 fpk）（goreleaser-packaging-spec-with-fpk）
+# 模板名：GoReleaser 打包规范（含 fpk）（goreleaser-packaging-spec-with-fpk）{{version}}
 #
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
