@@ -109,7 +109,7 @@ jobs:
   release-assets:
     name: 上传 Skill 压缩包
     runs-on: ubuntu-26.04
-    container: ghcr.io/dtapps/node/skill:26.15.0
+    container: ghcr.io/dtapps/node/skill:26.15.1
     needs: [version-gate, detect-skills]
     if: needs['detect-skills'].outputs.dirs != ''
     permissions:
@@ -202,7 +202,7 @@ jobs:
   skillhub:
     name: 发布 SkillHub
     runs-on: ubuntu-26.04
-    container: ghcr.io/dtapps/node/skill:26.15.0
+    container: ghcr.io/dtapps/node/skill:26.15.1
     needs: [version-gate, publish-config, detect-skills]
     if: needs['publish-config'].outputs.skillhub == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
@@ -268,7 +268,7 @@ jobs:
   clawhub:
     name: 发布 ClawHub
     runs-on: ubuntu-26.04
-    container: ghcr.io/dtapps/node/skill:26.15.0
+    container: ghcr.io/dtapps/node/skill:26.15.1
     needs: [version-gate, publish-config, detect-skills]
     if: needs['publish-config'].outputs.clawhub == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
@@ -360,7 +360,7 @@ jobs:
   secure-skills:
     name: 发布 Secure Skills
     runs-on: ubuntu-26.04
-    container: ghcr.io/dtapps/node/skill:26.15.0
+    container: ghcr.io/dtapps/node/skill:26.15.1
     needs: [version-gate, publish-config, detect-skills]
     if: needs['publish-config'].outputs.secure_skills == 'true' && needs['detect-skills'].outputs.dirs != ''
     continue-on-error: true
