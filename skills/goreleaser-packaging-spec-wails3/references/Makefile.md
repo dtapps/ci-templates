@@ -8,11 +8,12 @@
 # 适配方式：
 #   1. 把 <APP> 替换成项目主程序名。
 #   2. 版本变量块原样保留：变量名、sed 规则、语义都不得改动。
-#   3. 项目根目录必须有 wails.yaml，里面有一个包含全部发布目标的 profile。
+#   3. 项目根目录必须有 wails.yaml：project 块配置 version_file / version_symbol / commit_symbol，且包含全部发布目标的 profile；
+#      Makefile 的 WAKE_VERSION_FILE / WAKE_VERSION_SYMBOL 需与 version_file / version_symbol 保持一致。
 #   4. references/goreleaser.yaml 落地为 .goreleaser.yaml；单目标时 references/goreleaser-single.yaml 落地为 .goreleaser-single.yaml。
 #   5. scripts/package-{linux,darwin,windows}.go 放到项目 scripts/ 或 scripts/goreleaser/ 下（两种情况 before.hooks 都能找到）。
-#   6. 需安装 wails3-wake-cli（见 wails3-wake-cli skill）：wake-build 用它把版本与
-#      WAILS3_LDFLAGS 写进 wails.yaml；本模板不再依赖同步脚本。
+#   6. 需安装 wails3-wake-cli（见 wails3-wake-cli skill）：wake-build 用它按 wails.yaml 的
+#      version_file / version_symbol 写版本到 Go 变量、把 WAILS3_LDFLAGS 写进 build.ldflags；本模板不再依赖同步脚本。
 
 APP_NAME ?= <APP>
 
@@ -27,6 +28,10 @@ WAKE_BUILD_DIR ?= .wails/build
 
 # 与 wails.yaml 的 build.output 保持一致；GoReleaser 从这个目录取安装包。
 WAKE_OUTPUT ?= bin
+
+# 与 wails.yaml 的 project.version_file / project.version_symbol 保持一致。
+WAKE_VERSION_FILE ?= internal/buildinfo/version.go
+WAKE_VERSION_SYMBOL ?= Version
 
 # ===== 版本变量块（原样复制，不要改）=====
 
@@ -62,10 +67,11 @@ GORELEASER_EXTRA_ARGS ?=
 
 .PHONY: wake-build goreleaser-release goreleaser-snapshot goreleaser-single-release goreleaser-single-snapshot
 
-# 1) 用 wails3-wake-cli 写 project.version；2) WAILS3_LDFLAGS 非空时写 build.ldflags；
-# 3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)（聚合 profile 在 <os>-<arch>/ 下，单目标 profile 平铺）。
+# 1) 把 RawVersion 写进 version_file 的 version_symbol Go 变量（Wake 构建时读取它作为应用版本）；
+# 2) WAILS3_LDFLAGS 非空时写 build.ldflags；3) Wake 编译并把安装包发布到 $(WAKE_OUTPUT)
+# （聚合 profile 在 <os>-<arch>/ 下，单目标 profile 平铺）。
 wake-build:
-	wails3-wake-cli set project.version='$(GORELEASER_RAW_VERSION)' --string --check
+	wails3-wake-cli govar set '$(WAKE_VERSION_FILE)' '$(WAKE_VERSION_SYMBOL)=$(GORELEASER_RAW_VERSION)'
 	@if [ -n '$(WAILS3_LDFLAGS)' ]; then \
 		wails3-wake-cli set build.ldflags="['$(WAILS3_LDFLAGS)']" --check; \
 	else \
