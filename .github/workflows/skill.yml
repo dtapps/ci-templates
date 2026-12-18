@@ -67,7 +67,7 @@ jobs:
           fetch-depth: 0
       - name: 解析版本号
         id: version
-        uses: dtapps/release-version-action@v1.2.0
+        uses: dtapps/release-version-action@main
         with:
           mode: parse
           version: ${{ env.TAG_INPUT }}
