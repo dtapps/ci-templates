@@ -36,14 +36,15 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 以下文件是**可直接套用的模板**，用前按项目替换 `<APP>` 即可。
 
-- `references/goreleaser.yaml`：聚合 profile（`setup`）用的 GoReleaser 配置模板，含 `before.hooks` 复制 / 打包到 `release/` 的条目与 `checksum.extra_files`；把 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 已产出的安装包按契约名复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（兼容签名 / 未签名两种文件名，见 §2.9），并用 hook 内联的 `tar` / `zip` 把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 下的升级器载荷做成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`；darwin 再把同一份 `<APP>.app` 压成可分发安装包 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip`（裸 `.app` 是目录，GitHub / CNB 只收文件），最后生成 `dist/SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
+- `references/goreleaser.yaml`：聚合 profile（`setup`）用的 GoReleaser 配置模板，含 `before.hooks` 复制 / 打包到 `release/` 的条目与 `checksum.extra_files`；把 `<WAKE_OUTPUT>/<os>-<arch>/` 下 Wake 已产出的安装包按契约名复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（兼容签名 / 未签名两种文件名，见 §2.9），并由 `before.hooks` 调用 `scripts/package-*.go` 把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 下的升级器载荷做成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`；darwin 再把同一份 `<APP>.app` 压成可分发安装包 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip`（裸 `.app` 是目录，GitHub / CNB 只收文件），最后生成 `dist/SHA256SUMS`。构建由 Makefile 的 `wake-build` 调用 `wails3 build` 完成，GoReleaser 配置本身不参与构建。
 - `references/goreleaser-single.yaml`：单目标 profile 用的 GoReleaser 配置模板，产物名与 `goreleaser.yaml` 完全一致；安装包从平铺的 `<WAKE_OUTPUT>/` 读取，升级器载荷仍从 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 读取，用 `--config .goreleaser-single.yaml` 与 `goreleaser-single-*` 目标配合具名单目标 profile 使用。
 - `references/Makefile.md`：完整 Makefile 模板，开头一段即完整文件，整段复制成项目根目录的 `Makefile` 即可用；含版本变量块（必须原样保留）与 `wake-build` / `goreleaser-snapshot` / `goreleaser-release` 目标，以及使用 `.goreleaser-single.yaml` 的单目标目标 `goreleaser-single-snapshot` / `goreleaser-single-release`。`WAKE_PROFILE`（默认 `setup`）、`WAKE_BUILD_DIR`（默认 `.wails/build`）、`WAKE_OUTPUT`（默认 `bin`）经 `GORELEASER_ENV` 注入模板。替换 `<APP>` 后即可用。扩展点：`WAILS3_LDFLAGS` 注入链接期 `-X`、`GORELEASER_EXTRA_ENV` 以 `KEY='value'` 注入额外环境变量、`GORELEASER_EXTRA_ARGS` 追加 goreleaser CLI 参数。
+- `scripts/package-linux.go` / `scripts/package-darwin.go` / `scripts/package-windows.go`：安装包复制与载荷打包脚本，放到项目的 `scripts/` 或 `scripts/goreleaser/` 下（两种路径 `before.hooks` 都支持），由两个 `goreleaser*.yaml` 的 `before.hooks` 用 `go run` 调用。参数固定为 `<multi|single> <app> <raw_version> <wake_output> <wake_profile> <wake_build_dir>`；只用 Go 标准库 `archive/tar`、`archive/zip`，不依赖系统的 `zip` / `7z` / PowerShell，macOS / Linux / Windows 的 CI 与本地环境一致可跑。
 - 前置工具 `wails3-wake-cli`（安装与用法见 `wails3-wake-cli` skill）：`wake-build` 在 `wails3 build` 之前用它原地改写 `wails.yaml`，本 skill 不再附带任何同步脚本。
   - `wails3-wake-cli set project.version='<RawVersion>' --string`：只改 `project.version`，顶格 schema `version: 3` 不动；`--string` 防止 `20260101123456` 这类版本号被 YAML 读成数字。
-  - `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"`：只改顶格 `build.ldflags`，写成单元素列表（Wake 要求数组），整串就是一个 `-ldflags` 参数；`WAILS3_LDFLAGS` 为空时跳过，`targets.<os>/<arch>.ldflags` 与 `binaries.*.ldflags` 原样保留。值里不要带单引号。
+  - `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"`：只改顶格 `build.ldflags`，写成单元素列表（Wake 要求数组），整串就是一个 `-ldflags` 参数；`WAILS3_LDFLAGS` 为空时跳过，`targets.<os>/<arch>.ldflags` 与 `binaries.*.ldflags` 原样保留。值里不要带单引号。不用于 Version / GitCommit（由 `project.version_file` / `version_symbol` / `commit_symbol` 自动处理）。
   - 可用 `wails3-wake-cli check` 离线校验 `wails.yaml`，不需要启用 Wake。
-- 以上文件需保持口径一致：产物文件名只从 `APP_NAME` 与 `RAW_VERSION` 取，系统 / 架构写死在 `before.hooks` 的二十四条命令里（16 条安装包 `cp` + 8 条内联打包命令：6 条升级器载荷 + 2 条 darwin `.app.zip`）；安装包目录、工作区目录与 profile 分别由 `WAKE_OUTPUT` / `WAKE_BUILD_DIR` / `WAKE_PROFILE` 注入，模板不写死。
+- 以上文件需保持口径一致：产物文件名只从 `APP_NAME` 与 `RAW_VERSION` 取，系统 / 架构写死在 `scripts/package-*.go` 里；安装包目录、工作区目录与 profile 分别由 `WAKE_OUTPUT` / `WAKE_BUILD_DIR` / `WAKE_PROFILE` 注入，模板与脚本不写死。`before.hooks` 按平台调用三个脚本，`goreleaser.yaml` 传 `multi`、`goreleaser-single.yaml` 传 `single`。
 
 ## 1. 范围与约束
 
@@ -51,7 +52,7 @@ description_en: "Defines naming, tar.gz/zip packaging and checksum rules for Wai
 
 1.2 **编译与安装包由 Wake 完成**：`WAILS_EXP_USE_WAKE=1 wails3 build <WAKE_PROFILE>`（`WAKE_PROFILE ?= setup` 是默认聚合 profile）根据 `wails.yaml` 的 `formats` 把安装包发布到 `build.output`：聚合 profile 在 `<os>-<arch>/` 子目录下，单目标 profile 直接平铺在根目录。Makefile 用 `WAKE_OUTPUT ?= bin` 指定同一目录并注入给 GoReleaser；改目录时 `WAKE_OUTPUT` 必须与 `wails.yaml` 的 `build.output` 一致。
 
-1.3 **GoReleaser 只复制现有文件并把载荷打包后落到 `release/`**：把 `<WAKE_OUTPUT>/<os>-<arch>/`（单目标 profile 为平铺的 `<WAKE_OUTPUT>/`）里的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（签名 / 未签名都适配，见 §2.9），用 `before.hooks` 内联的 `tar` / `zip` 把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 里的升级器载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，并把 darwin 的 `<APP>.app` 再压一份 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip` 作为可分发安装包，最后生成 `dist/SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令；唯一读取 `<WAKE_BUILD_DIR>` 工作区的地方是升级器载荷与 darwin `.app` 分发包。
+1.3 **GoReleaser 只复制现有文件并把载荷打包后落到 `release/`**：把 `<WAKE_OUTPUT>/<os>-<arch>/`（单目标 profile 为平铺的 `<WAKE_OUTPUT>/`）里的安装包复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（签名 / 未签名都适配，见 §2.9），由 `before.hooks` 通过 `go run` 调用 `scripts/package-{linux,darwin,windows}.go`，把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 里的升级器载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，并把 darwin 的 `<APP>.app` 再压一份 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip` 作为可分发安装包，最后生成 `dist/SHA256SUMS`。不编译、不用 `nfpms`、不在 `before.hooks` 跑任何 `wails3` 命令；唯一读取 `<WAKE_BUILD_DIR>` 工作区的地方是升级器载荷与 darwin `.app` 分发包。
 
 1.4 命名模板、目录结构、版本写法属于契约内容，不得调整。
 
@@ -100,7 +101,7 @@ darwin 额外产出可分发 `.app` 包：`<APP>.app` 是 Wake 的默认 GUI 输
 
 2.8 升级器载荷由 Wake 写到 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/`，与 `formats` 无关：linux 为无扩展名主程序 `<APP>`，darwin 为 `<APP>.app` 目录，windows 为 `<APP>.exe`。hook 直接从该目录打包，包内只有载荷一个顶层条目：linux → `updater-<APP>-<RawVersion>-linux-<arch>.tar.gz`（内含 `<APP>`），darwin → `.zip`（内含 `<APP>.app`），windows → `.zip`（内含 `<APP>.exe`）。darwin 的 `<APP>.app` 还额外压一份 `<APP>-<RawVersion>-darwin-<arch>.app.zip` 作为可分发安装包（同样只含 `<APP>.app` 一个顶层条目），与升级器载荷共用源 bundle。载荷不存在时对应 hook 跳过，不补占位文件；路径由 `WAKE_BUILD_DIR`（默认 `.wails/build`）与 `WAKE_PROFILE`（默认 `setup`）注入，换 profile 或工作区目录只改 Makefile 变量。
 
-2.9 **安装包复制兼容签名 / 未签名两种文件名**：§2.3 表格给的是未签名形态；开启签名后 Wake 写进 `<WAKE_OUTPUT>`（聚合 profile 为 `<os>-<arch>/` 子目录，单目标 profile 平铺）的文件名会变，模板 hook 按「签名版 → 未签名版」的顺序挑第一个存在的文件，统一复制成 §4 的契约名；签不签名都不需要改模板。
+2.9 **安装包复制兼容签名 / 未签名两种文件名**：§2.3 表格给的是未签名形态；开启签名后 Wake 写进 `<WAKE_OUTPUT>`（聚合 profile 为 `<os>-<arch>/` 子目录，单目标 profile 平铺）的文件名会变，`scripts/package-*.go` 按「签名版 → 未签名版」的顺序挑第一个存在的文件，统一复制成 §4 的契约名；签不签名都不需要改模板。
 
 | `formats`   | 未签名（§2.3 形态）    | 签名后的候选形态（按优先级）                                  |
 |-------------|------------------------|---------------------------------------------------------------|
@@ -186,14 +187,24 @@ GORELEASER_ENV = GORELEASER_CURRENT_TAG='$(GORELEASER_CURRENT_TAG)' RAW_VERSION=
 - 上面整段（含 `VERSION`）都要复制。`VERSION` 支持外部传入（`VERSION=v1.2.3 make ...`），流水线在 tag 创建前就靠它构建；未传入时回退 `git describe`。
 - 以命令前缀方式传递：`$(GORELEASER_ENV) goreleaser release ...`，不要 `export`，避免污染 make 的全局环境。
 - `.Env` 取的是**环境变量名**，不是 make 变量名：`GORELEASER_RAW_VERSION` 经 `GORELEASER_ENV` 注入后叫 `RAW_VERSION`，模板里必须写 `{{ .Env.RAW_VERSION }}`，写错会在渲染时报 `map has no entry for key`。`WAKE_OUTPUT` / `WAKE_PROFILE` / `WAKE_BUILD_DIR` 注入后同名，模板里直接写 `{{ .Env.WAKE_OUTPUT }}` / `{{ .Env.WAKE_PROFILE }}` / `{{ .Env.WAKE_BUILD_DIR }}`。
-- 版本必须以字面量写在 `wails.yaml` 的 `project.version`；**不用** `version_file` / `version_symbol`。构建前用 `wails3-wake-cli set project.version='<RawVersion>' --string` 写入，只改 `project:` 块下的那行，顶格 schema `version: 3` 不动。
-- 需要把版本 / 构建时间等值注入到二进制里时，只能走 `wails.yaml` 的 `build.ldflags`：`wails3 build` 没有 `-ldflags` 参数，具名 profile 还会拒绝 `-tags` 这类覆盖（`named profile "setup" is a complete build request and does not accept artifact-affecting overrides`）。用 `WAILS3_LDFLAGS` 交给 `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"` 写进去，整串就是一个 `-ldflags` 参数，多个 `-X` 用空格分隔、值里不要带空格和单引号：
+- Version 与 GitCommit 由 Wake 自动写入二进制，必须在 `wails.yaml` 的 `project` 块配置以下三个字段，不要把它们写进 `WAILS3_LDFLAGS` / `build.ldflags`：
 
-```make
-WAILS3_LDFLAGS = -X main.version=$(GORELEASER_RAW_VERSION) -X main.channel=stable
+```yaml
+project:
+  # Wake 自动处理
+  version_file: internal/buildinfo/version.go
+  version_symbol: Version
+  commit_symbol: <module>/internal/buildinfo.GitCommit
 ```
 
-也可以临时从命令行覆盖：`make goreleaser-release WAILS3_LDFLAGS='-X main.version=1.2.3 -X main.channel=beta'`。它是整体替换，`wails.yaml` 里手写的 `build.ldflags` 会被覆盖，不要两边都写；不设就完全不动原文。`project.commit_symbol` 由 Wake 自动注入 git revision，不需要写进 `WAILS3_LDFLAGS`。
+`version_file` 指向保存版本变量的 Go 文件，`version_symbol` 是该文件里的变量名，`commit_symbol` 是注入 git commit 的完整符号路径（`<module>/<包路径>.<变量>`）。构建前用 `wails3-wake-cli set project.version='<RawVersion>' --string` 写入版本号，只改 `project:` 块下的那行，顶格 schema `version: 3` 不动；`Version` 与 `GitCommit` 的实际写入由 Wake 按上述字段自动完成。
+- `WAILS3_LDFLAGS` 只用于其他额外的 `-X` 符号（如 `main.channel`），不要用来注入 Version / GitCommit。`wails3 build` 没有 `-ldflags` 参数，具名 profile 还会拒绝 `-tags` 这类覆盖（`named profile "setup" is a complete build request and does not accept artifact-affecting overrides`）。用 `WAILS3_LDFLAGS` 交给 `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"` 写进去，整串就是一个 `-ldflags` 参数，多个 `-X` 用空格分隔、值里不要带空格和单引号：
+
+```make
+WAILS3_LDFLAGS = -X main.channel=$(GORELEASER_RAW_VERSION)
+```
+
+也可以临时从命令行覆盖：`make goreleaser-release WAILS3_LDFLAGS='-X main.channel=beta'`。它是整体替换，`wails.yaml` 里手写的 `build.ldflags` 会被覆盖，不要两边都写；不设就完全不动原文。
 
 ## 4. 产物清单（完整矩阵 25 项）
 
@@ -224,7 +235,7 @@ Linux 各 `formats` 的要求见 §2.3；未声明的格式不产出，也不补
 | app 包     | `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/darwin-{amd64,arm64}/artifacts/<APP>.app` | `<APP>-<RawVersion>-darwin-{amd64,arm64}.app.zip`     |
 | 升级器载荷 | `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/darwin-{amd64,arm64}/artifacts/<APP>.app` | `updater-<APP>-<RawVersion>-darwin-{amd64,arm64}.zip` |
 
-`.app` 是 bundle 目录，GitHub Releases / CNB Release 附件只接受文件，因此分发包必须是 `.app.zip`，包内保留 `<APP>.app` 单一顶层条目。若签名 / 公证后需要保留 staple 等扩展属性，把对应 hook 的 `zip -qr` 换成 `ditto -c -k --keepParent`（需 macOS 宿主）。
+`.app` 是 bundle 目录，GitHub Releases / CNB Release 附件只接受文件，因此分发包必须是 `.app.zip`，包内保留 `<APP>.app` 单一顶层条目。`.app.zip` 与 windows `.exe` 的 zip 均由 `scripts/package-darwin.go` / `scripts/package-windows.go` 用 Go 标准库 `archive/zip` 生成，不依赖宿主的 `zip` / `7z` / PowerShell。
 
 ### 4.3 windows（完整矩阵 6 项）
 
@@ -260,8 +271,8 @@ VERSION=<tag> make goreleaser-release
 VERSION=<tag> make goreleaser-single-release WAKE_PROFILE=<os>-<arch>
 ```
 
-1. **构建**：`wake-build` 先用 `wails3-wake-cli set project.version='<RawVersion>' --string` 写 `project.version`，再用 `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"` 写 `build.ldflags`（`WAILS3_LDFLAGS` 为空则跳过），最后 `WAILS_EXP_USE_WAKE=1 wails3 build $(WAKE_PROFILE)`，安装包由 Wake 发布到 `<WAKE_OUTPUT>`（聚合 profile 在 `<os>-<arch>/` 子目录，单目标 profile 平铺）。
-2. **复制与打包**：GoReleaser 的 `before.hooks` 先清空并重建 `release/`，再按 §2.9 的「签名版优先、未签名版回退」从 `<WAKE_OUTPUT>/<os>-<arch>/`（单目标 profile 模板从平铺的 `<WAKE_OUTPUT>/`）挑出安装包，用 `cp` 复制为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（目标名不含 `.signed`），再用内联的 `tar` / `zip`（linux 用 `tar -C`，darwin / windows 在 artifacts 目录里 `cd` 后 `zip`）把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 下的载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，darwin 再从同一 `<APP>.app` 压出 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip` 分发包；Wake 的 `<WAKE_OUTPUT>` 与 `<WAKE_BUILD_DIR>` 工作区均保持原样。
+1. **构建**：`wake-build` 先用 `wails3-wake-cli set project.version='<RawVersion>' --string` 写 `project.version`，再用 `wails3-wake-cli set build.ldflags="['<WAILS3_LDFLAGS>']"` 写额外的 `build.ldflags`（`WAILS3_LDFLAGS` 为空则跳过）；`Version` 与 `GitCommit` 由 Wake 按 `wails.yaml` 的 `project.version_file` / `project.version_symbol` / `project.commit_symbol` 自动处理。最后 `WAILS_EXP_USE_WAKE=1 wails3 build $(WAKE_PROFILE)`，安装包由 Wake 发布到 `<WAKE_OUTPUT>`（聚合 profile 在 `<os>-<arch>/` 子目录，单目标 profile 平铺）。
+2. **复制与打包**：GoReleaser 的 `before.hooks` 先清空并重建 `release/`，再用 `go run` 依次调用 `scripts/package-linux.go`、`scripts/package-darwin.go`、`scripts/package-windows.go`（聚合 profile 传 `multi`，单目标 profile 传 `single`）。脚本按 §2.9 的「签名版优先、未签名版回退」从 `<WAKE_OUTPUT>/<os>-<arch>/`（单目标 profile 为平铺 `<WAKE_OUTPUT>/`）复制安装包为 `release/<APP>-<RawVersion>-<os>-<arch>.<ext>`（目标名不含 `.signed`），并把 `<WAKE_BUILD_DIR>/<WAKE_PROFILE>/<os>-<arch>/artifacts/` 下的载荷打成 `release/updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`；darwin 再从同一 `<APP>.app` 压出 `release/<APP>-<RawVersion>-darwin-<arch>.app.zip` 分发包；Wake 的 `<WAKE_OUTPUT>` 与 `<WAKE_BUILD_DIR>` 工作区均保持原样。
 3. **校验**：`checksum.extra_files` 只选中 `release/` 里的文件（安装包三类 glob 加 `release/updater-*` 一条；darwin glob 同时覆盖 `.dmg` 与 `.app.zip`），生成 `dist/SHA256SUMS`。GoReleaser 2.20.2 在 `before.hooks` 后仍要求 `dist/` 为空，所以产物不写入 `dist/`；`--clean` 只清空 `dist/`，必须在构建之后跑。
 4. 每个系统把自己的 `release/` 产物与 `dist/SHA256SUMS` 上传为 CI artifact。
 

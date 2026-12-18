@@ -10,8 +10,9 @@
 #   2. 版本变量块原样保留：变量名、sed 规则、语义都不得改动。
 #   3. 项目根目录必须有 wails.yaml，里面有一个包含全部发布目标的 profile。
 #   4. references/goreleaser.yaml 落地为 .goreleaser.yaml；单目标时 references/goreleaser-single.yaml 落地为 .goreleaser-single.yaml。
-#   5. 需安装 wails3-wake-cli（见 wails3-wake-cli skill）：wake-build 用它把版本与
-#      WAILS3_LDFLAGS 写进 wails.yaml；本模板不再依赖同步脚本，项目无需放 scripts/。
+#   5. scripts/package-{linux,darwin,windows}.go 放到项目 scripts/ 或 scripts/goreleaser/ 下（两种情况 before.hooks 都能找到）。
+#   6. 需安装 wails3-wake-cli（见 wails3-wake-cli skill）：wake-build 用它把版本与
+#      WAILS3_LDFLAGS 写进 wails.yaml；本模板不再依赖同步脚本。
 
 APP_NAME ?= <APP>
 

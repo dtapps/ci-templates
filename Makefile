@@ -22,6 +22,18 @@ export GIT_REMOTE
 ## 格式化 相关
 #####################
 
+## 格式化 Go 文件
+.PHONY: format-go
+format-go:
+	@echo "[Format] 格式化后端文件 (GO)..."
+	gofmt -w -s .
+	@if [ -f go.mod ]; then \
+		go fmt ./...; \
+		go fix ./...; \
+	else \
+		echo "[Format] 未找到 go.mod，跳过 go fmt / go fix"; \
+	fi
+
 # 格式化 YAML 文件
 .PHONY: format-yaml
 format-yaml:
@@ -59,7 +71,7 @@ format-shell:
 
 # 格式化/修复项目
 .PHONY: format
-format: format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell
+format: format-go format-yaml format-json format-json5 format-sql format-markdown format-docker format-shell
 
 #####################
 ## 压缩 相关
