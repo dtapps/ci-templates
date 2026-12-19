@@ -44,6 +44,7 @@ env:
     skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch skills/goreleaser-packaging-spec-linux-all-arch-with-ipk
     skills/goreleaser-packaging-spec-non-linux skills/goreleaser-packaging-spec-openwrt skills/goreleaser-packaging-spec-wails3
     skills/renovate-config-spec
+  PUBLISH_MAX_RETRIES: '10'
 
 jobs:
   # 解析版本；下游一律消费这里的 outputs，不再各自重复解析。
@@ -244,20 +245,12 @@ jobs:
       - name: 发布 Skill
         run: |
           set -eu
-          # 连续发布会被限流（发布频率过高），逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          publish_one() {
-            skillhub publish "$1" --changelog "发布 ${TAG}（${VERSION_TYPE} / ${CHANNEL}，version=${VERSION}）"
-          }
           first=1
           for skill_dir in $SKILL_DIRS; do
             if [ "$first" -eq 1 ]; then first=0; else sleep "$interval"; fi
-            publish_one "$skill_dir" || {
-              echo "发布失败，等待 $retry_wait 秒后重试一次：$skill_dir"
-              sleep "$retry_wait"
-              publish_one "$skill_dir"
-            }
+            bash scripts/ci/publish-skillhub.sh "$skill_dir" "${PUBLISH_MAX_RETRIES:-10}"
           done
 
   clawhub:
@@ -327,26 +320,13 @@ jobs:
       - name: 发布 Skill
         run: |
           set -eu
-          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          publish_one() {
-            clawhub --no-input skill publish "$1" \
-              --slug "$2" \
-              --name "$3" \
-              --version "$VERSION" \
-              --tags "$SKILL_TAGS" \
-              --changelog "发布 ${TAG}（${VERSION_TYPE} / ${CHANNEL}，version=${VERSION}）"
-          }
           first=1
           while IFS=$'\t' read -r skill_dir skill_slug skill_name; do
             [ -n "$skill_dir" ] || continue
             if [ "$first" -eq 1 ]; then first=0; else sleep "$interval"; fi
-            publish_one "$skill_dir" "$skill_slug" "$skill_name" || {
-              echo "发布失败，等待 $retry_wait 秒后重试一次：$skill_dir"
-              sleep "$retry_wait"
-              publish_one "$skill_dir" "$skill_slug" "$skill_name"
-            }
+            bash scripts/ci/publish-clawhub.sh "$skill_dir" "$skill_slug" "$skill_name" "${PUBLISH_MAX_RETRIES:-10}"
           done < "$SKILLS_TABLE"
 
   secure-skills:
@@ -403,23 +383,11 @@ jobs:
       - name: 发布 Skill
         run: |
           set -eu
-          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          publish_one() {
-            secure-skills --no-input publish "$1" \
-              --slug "$2" \
-              --name "$3" \
-              --version "$VERSION" \
-              --changelog "发布 ${TAG}（${VERSION_TYPE} / ${CHANNEL}，version=${VERSION}）"
-          }
           first=1
           while IFS=$'\t' read -r skill_dir skill_slug skill_name; do
             [ -n "$skill_dir" ] || continue
             if [ "$first" -eq 1 ]; then first=0; else sleep "$interval"; fi
-            publish_one "$skill_dir" "$skill_slug" "$skill_name" || {
-              echo "发布失败，等待 $retry_wait 秒后重试一次：$skill_dir"
-              sleep "$retry_wait"
-              publish_one "$skill_dir" "$skill_slug" "$skill_name"
-            }
+            bash scripts/ci/publish-secure-skills.sh "$skill_dir" "$skill_slug" "$skill_name" "${PUBLISH_MAX_RETRIES:-10}"
           done < "$SKILLS_TABLE"

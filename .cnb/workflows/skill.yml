@@ -153,6 +153,7 @@
       SKILLHUB_HOST: https://api.skillhub.cn
       # 登录态写进工作区，跨 stage 复用；不能用数据卷盖 /root/.skillhub，会遮住镜像里的 CLI 本体
       SKILLHUB_CONFIG_PATH: /workspace/.ci-cli/skillhub.json
+      PUBLISH_MAX_RETRIES: '10'
     imports:
       - https://cnb.cool/dtapp/envs/-/blob/main/skillhub.yml
     stages:
@@ -208,20 +209,12 @@
           [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         script: |
           set -eu
-          # 连续发布会被限流（发布频率过高），逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          publish_one() {
-            skillhub publish "$1" --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
-          }
           first=1
           for skill_dir in $(cat .ci-changed-skills); do
             if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
-            publish_one "${skill_dir}" || {
-              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
-              sleep "${retry_wait}"
-              publish_one "${skill_dir}"
-            }
+            bash scripts/ci/publish-skillhub.sh "${skill_dir}" "${PUBLISH_MAX_RETRIES:-10}"
           done
 
   - name: 发布 ClawHub Skill
@@ -241,6 +234,7 @@
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
       CLAWHUB_CONFIG_PATH: /workspace/.ci-cli/clawhub.json
+      PUBLISH_MAX_RETRIES: '10'
     imports:
       - https://cnb.cool/dtapp/envs/-/blob/main/clawhub.yml
     stages:
@@ -323,30 +317,13 @@
           [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         script: |
           set -eu
-          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          skill_tags="latest"
-          if [ "${INTERIOR_CHANNEL}" != "stable" ]; then
-            skill_tags="${INTERIOR_CHANNEL}"
-          fi
-          publish_one() {
-            clawhub --no-input skill publish "$1" \
-              --slug "$2" \
-              --name "$3" \
-              --version "${INTERIOR_VERSION_NUMBER}" \
-              --tags "${skill_tags}" \
-              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
-          }
           first=1
           while IFS="$(printf '\t')" read -r skill_dir skill_slug skill_name; do
             [ -n "${skill_dir}" ] || continue
             if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
-            publish_one "${skill_dir}" "${skill_slug}" "${skill_name}" || {
-              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
-              sleep "${retry_wait}"
-              publish_one "${skill_dir}" "${skill_slug}" "${skill_name}"
-            }
+            bash scripts/ci/publish-clawhub.sh "${skill_dir}" "${skill_slug}" "${skill_name}" "${PUBLISH_MAX_RETRIES:-10}"
           done < "${SKILLS_TABLE}"
 
   - name: 发布 360 Secure SkillHub Skill
@@ -365,6 +342,7 @@
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
       SECURE_SKILLS_CONFIG_PATH: /workspace/.ci-cli/secure-skills.json
+      PUBLISH_MAX_RETRIES: '10'
     imports:
       - https://cnb.cool/dtapp/envs/-/blob/main/360.skillhub.yml
     stages:
@@ -428,25 +406,13 @@
           [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
         script: |
           set -eu
-          # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
+          # 连续发布会被限流，逐个之间留间隔
           interval="${PUBLISH_INTERVAL:-15}"
-          retry_wait="${PUBLISH_RETRY_WAIT:-60}"
-          publish_one() {
-            secure-skills --no-input publish "$1" \
-              --slug "$2" \
-              --name "$3" \
-              --version "${INTERIOR_VERSION_NUMBER}" \
-              --changelog "${CNB_REPO_NAME} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）"
-          }
           first=1
           while IFS="$(printf '\t')" read -r skill_dir skill_slug skill_name; do
             [ -n "${skill_dir}" ] || continue
             if [ "${first}" -eq 1 ]; then first=0; else sleep "${interval}"; fi
-            publish_one "${skill_dir}" "${skill_slug}" "${skill_name}" || {
-              echo "发布失败，等待 ${retry_wait} 秒后重试一次：${skill_dir}"
-              sleep "${retry_wait}"
-              publish_one "${skill_dir}" "${skill_slug}" "${skill_name}"
-            }
+            bash scripts/ci/publish-secure-skills.sh "${skill_dir}" "${skill_slug}" "${skill_name}" "${PUBLISH_MAX_RETRIES:-10}"
           done < "${SKILLS_TABLE}"
 
   # 把本次有变更的 Skill 打成 .tar.gz / .zip，用官方 attachments 插件上传到对应 Release。
