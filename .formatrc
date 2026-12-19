@@ -92,6 +92,7 @@ MARKDOWNFMT_ARGS=(-w)
 MARKDOWN_GLOB="*.md"
 MARKDOWN_EXCLUDES=(
   './.git/*'
+  './.mimosa/*'
 )
 
 # Shell：shfmt 参数、文件名匹配、目标、排除
