@@ -178,20 +178,10 @@
           SKILLS_CHANGED: SKILLS_CHANGED
 
       # 判断在「检查发布平台 Token」里做完了，这里只按布尔值决定 stage 跑不跑
-      - name: 验证 SkillHub CLI
-        if: |
-          [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
-        script: |
-          set -eu
-          skillhub --version
-          skillhub --help
-
       # 版本直接用 release-version 的 version 输出（已去掉 v / V 前缀），逐个 Skill 同步。
       - name: 同步 Skill 版本
         if: |
           [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           bash scripts/ci/sync-skill-version.sh "${INTERIOR_VERSION_NUMBER}" $(cat .ci-changed-skills)
@@ -199,7 +189,6 @@
       - name: 登录 SkillHub
         if: |
           [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           skillhub login --key "${SKILLHUB_TOKEN}" --host "${SKILLHUB_HOST}"
@@ -208,7 +197,6 @@
       - name: 预检 Skill
         if: |
           [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           for skill_dir in $(cat .ci-changed-skills); do
@@ -218,7 +206,6 @@
       - name: 发布 Skill
         if: |
           [ "$SKILLHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           # 连续发布会被限流（发布频率过高），逐个之间留间隔；失败时隔一段再重试一次
@@ -278,19 +265,10 @@
         exports:
           SKILLS_CHANGED: SKILLS_CHANGED
 
-      - name: 验证 ClawHub CLI
-        if: |
-          [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
-        script: |
-          set -eu
-          clawhub --help
-
       # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
       - name: 同步 Skill 版本
         if: |
           [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           skill_dirs="$(cat .ci-changed-skills)"
@@ -315,7 +293,6 @@
       - name: 登录 ClawHub
         if: |
           [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           clawhub login --token "${CLAWHUB_TOKEN}"
@@ -324,7 +301,6 @@
       - name: 预检 Skill
         if: |
           [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           # stable 走 latest 标签，其他渠道用渠道名，避免预发布被标成 latest
@@ -345,7 +321,6 @@
       - name: 发布 Skill
         if: |
           [ "$CLAWHUB_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
@@ -414,19 +389,10 @@
         exports:
           SKILLS_CHANGED: SKILLS_CHANGED
 
-      - name: 验证 360 Secure SkillHub CLI
-        if: |
-          [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
-        script: |
-          set -eu
-          secure-skills --cli-version
-
       # 同步 version，并把 dir / slug / displayName 写进工作区表格，供后续 stage 读取。
       - name: 同步 Skill 版本
         if: |
           [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           skill_dirs="$(cat .ci-changed-skills)"
@@ -451,7 +417,6 @@
       - name: 登录 360 Secure SkillHub
         if: |
           [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           secure-skills login --token "${SECURE_SKILLS_TOKEN}"
@@ -461,7 +426,6 @@
       - name: 发布 Skill
         if: |
           [ "$SECURE_SKILLS_ENABLED" = "true" ] && [ "$SKILLS_CHANGED" = "true" ]
-        allowFailure: true
         script: |
           set -eu
           # 连续发布会被限流，逐个之间留间隔；失败时隔一段再重试一次
