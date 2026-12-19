@@ -301,3 +301,16 @@ VERSION=<tag> make goreleaser-single-release WAKE_PROFILE=<os>-<arch>
 7.6 `IsNewer` 严格大于才更新，相等或更小返回「无更新」，不做降级；`SkipVersion` 指定的版本视为已是最新。
 
 7.7 对比只决定是否下载，不参与文件名拼接。下载文件名必须用 §4 的模板逐字拼出 `updater-<APP>-<RawVersion>-<os>-<arch>.<ext>`，否则 404。
+
+## 8. UPX 压缩（默认关闭）
+
+8.1 UPX 由 Wake 在构建阶段处理，配置在 `wails.yaml`，不走 GoReleaser 的 `upx:` 块（本 skill 的 GoReleaser 只复制 Wake 已产出的安装包，不编译二进制）。涉及两个 key：
+
+| key                              | 类型    | 取值                 | 说明                                               |
+|----------------------------------|---------|----------------------|----------------------------------------------------|
+| `project.upx_level`              | integer | `0`（默认）/ `1`–`9` | 全局强度；`0` 表示禁用，默认 `0` 即关闭            |
+| `binaries["<binary>"].upx_level` | integer | `0` / `1`–`9`        | 单个二进制强度，覆盖 `project.upx_level`；`0` 禁用 |
+
+8.2 **默认关闭**：`project.upx_level` 保持默认 `0`（不写或写 `0` 均可），且不要在 `binaries["<binary>"].upx_level` 设为 `1`–`9`。`1`–`9` 才是压缩等级，仅在明确需要时显式设置；按平台 / 二进制单独写入即可，未声明的沿用全局值。
+
+8.3 macOS 与开发环境（dev）会跳过 UPX，即使设了 `1`–`9` 也不压缩；其余平台按上述 value 执行。关闭时产物与未压缩构建一致，本 skill 的文件名与 §4 校验规则不受影响。

@@ -232,7 +232,7 @@ SHA256SUMS
 
 ## 6. UPX 压缩（可选）
 
-6.1 UPX 默认开启：`GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED` 默认 true，`GORELEASER_UPX_DARWIN_ENABLED` 默认 false（darwin 出于稳定与安全考虑保持关闭）。按平台单独关闭，例如 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=false`。
+6.1 UPX 默认关闭：`GORELEASER_UPX_LINUX_ENABLED`、`GORELEASER_UPX_WINDOWS_ENABLED`、`GORELEASER_UPX_DARWIN_ENABLED` 均默认 false。按平台单独开启，例如 `make goreleaser-release GORELEASER_UPX_LINUX_ENABLED=true`。
 
 6.2 `GORELEASER_UPX_COMPRESS` 只接受 `auto`（默认）、`default`、`1`、`9`、`best`。`auto` 按发布类型算等级：snapshot 目标与 tag 含 `-nightly.` 的版本取 1（快），其余取 `default`；`default` 让 GoReleaser 省略 `compress`，由 UPX 按官方默认选择（小于 512 KiB 用 `-8`，否则 `-7`）；显式赋值优先，snapshot 目标也不覆盖显式值。
 
