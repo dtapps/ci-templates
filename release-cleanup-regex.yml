@@ -29,9 +29,9 @@
     - *release_cleanup_regex
 # 定时任务事件
 main:
-  'crontab: 36 2 * * *':
+  'crontab: 57 2 * * *':
     - *release_cleanup_regex
 # 定时任务事件
 master:
-  'crontab: 36 2 * * *':
+  'crontab: 57 2 * * *':
     - *release_cleanup_regex

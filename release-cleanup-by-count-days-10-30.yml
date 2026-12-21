@@ -1,0 +1,38 @@
+# CNB Release / Tag 清理插件使用（use-cnb-release-cleaner）1.2.5
+# 按数量 + 时效双条件清理旧版本（保留最近 10 个且 30 天内）
+# by_count_days：只有既超出 10 个名额、又早于 30 天的未受保护版本才删除；满足任一条件就保留。
+# protect 保住正式版、latest/stable 与 rc/beta/alpha；delete_git_tag: true 会按相同规则独立清理 Git Tag。
+# dry_run 必须显式为 false，否则插件默认只列出待删除版本。
+# https://docs.cnb.cool/zh/plugin/public/open-source/release-cleaner.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.release_cleanup_by_count_days_10_30: &release_cleanup_by_count_days_10_30
+  name: 过期 Release 清理（保留 10 个且 30 天内）
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 清理既超 10 个名额又早于 30 天的旧版本
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
+      settings:
+        mode: by_count_days # 清理模式：by_count / by_days / by_count_days / regex
+        keep: 10 # by_count / by_count_days 下保留最近多少个未受保护版本；开启 Tag 清理时，Git Tag 也按该数量独立保留，必须是非负整数
+        days: 30 # by_days / by_count_days 下保留多少天内的版本；开启 Tag 清理时，Git Tag 也按该天数独立判断，必须是非负整数
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$' # 保护名单正则，匹配的版本不会被删除
+        delete_git_tag: true # 是否按相同规则独立清理 Git Tag（不可恢复）
+        dry_run: false # 预演模式，只列出不执行删除
+'**':
+  # 自定义事件
+  web_trigger_release_cleanup_by_count_days_10_30:
+    - *release_cleanup_by_count_days_10_30
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release_cleanup_by_count_days_10_30:
+    - *release_cleanup_by_count_days_10_30
+# 定时任务事件
+main:
+  'crontab: 21 2 * * *':
+    - *release_cleanup_by_count_days_10_30
+# 定时任务事件
+master:
+  'crontab: 21 2 * * *':
+    - *release_cleanup_by_count_days_10_30
