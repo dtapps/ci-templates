@@ -1,0 +1,36 @@
+# 按时效清理旧版本（保留最近 183 天，约半年）
+# 与 release-cleanup-by-days.yml 只有 days 不同；只删过期 Release，不动 Git Tag。
+# protect 保住正式版、latest/stable 与 rc/beta/alpha，避免 by_days 误删非 nightly 版本；
+# dry_run 必须显式为 false，否则插件默认只列出待删除版本。
+# https://docs.cnb.cool/zh/plugin/public/open-source/release-cleaner.html
+# https://docs.cnb.cool/zh/build/trigger-rule.html
+.release_cleanup_by_days_183: &release_cleanup_by_days_183
+  name: 过期 Release 清理（保留 183 天）
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 清理超过 183 天的旧版本
+      image: docker.cnb.cool/dtapp/plugins/release-cleaner:latest
+      # 是否允许当前流水线失败
+      allowFailure: true
+      settings:
+        mode: by_days # 清理模式：by_count / by_days / regex
+        days: 183 # by_days 模式下保留多少天内的 Release；开启 Tag 清理时，Git Tag 也按该天数独立判断，必须是非负整数
+        protect: '^(v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta|alpha)[.-]?[0-9A-Za-z.-]*)?|latest|stable)$' # 保护名单正则，匹配的版本不会被删除
+        delete_git_tag: true # 是否按相同规则独立清理 Git Tag（不可恢复）
+        dry_run: false # 预演模式，只列出不执行删除
+'**':
+  # 自定义事件
+  web_trigger_release_cleanup_by_days_183:
+    - *release_cleanup_by_days_183
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release_cleanup_by_days_183:
+    - *release_cleanup_by_days_183
+# 定时任务事件
+main:
+  'crontab: 24 2 * * *':
+    - *release_cleanup_by_days_183
+# 定时任务事件
+master:
+  'crontab: 24 2 * * *':
+    - *release_cleanup_by_days_183

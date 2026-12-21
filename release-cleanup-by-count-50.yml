@@ -28,9 +28,9 @@
     - *release_cleanup_by_count_50
 # 定时任务事件
 main:
-  'crontab: 25 2 * * *':
+  'crontab: 15 2 * * *':
     - *release_cleanup_by_count_50
 # 定时任务事件
 master:
-  'crontab: 25 2 * * *':
+  'crontab: 15 2 * * *':
     - *release_cleanup_by_count_50

@@ -28,9 +28,9 @@
     - *release_cleanup_dry_run
 # 定时任务事件
 main:
-  'crontab: 45 2 * * *':
+  'crontab: 33 2 * * *':
     - *release_cleanup_dry_run
 # 定时任务事件
 master:
-  'crontab: 45 2 * * *':
+  'crontab: 33 2 * * *':
     - *release_cleanup_dry_run
