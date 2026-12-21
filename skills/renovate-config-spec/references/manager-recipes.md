@@ -249,15 +249,17 @@
     },
 ```
 
-- 私有 registry 的镜像无凭据会拉取失败刷错误，用 `matchFileNames` + `enabled: false` 跳过，注释说明凭据由 dependabot.yml 的 `registries` 提供：
+- 私有 registry（如 `docker.cnb.cool/...`、`docker.cnb.build/...`）的镜像无凭据会拉取失败刷错误：
+  - 默认（无凭据）：用 `matchFileNames` + `enabled: false` 跳过，注释说明凭据由 dependabot.yml 的 `registries` 提供：
 
-  ```json5
-  {
-    matchManagers: ["dockerfile"],
-    matchFileNames: [".cnb/docker/**"],
-    enabled: false,
-  },
-  ```
+    ```json5
+    {
+      matchManagers: ["dockerfile"],
+      matchFileNames: [".cnb/docker/**"],
+      enabled: false,
+    },
+    ```
+  - 可选（平台侧已配置 secret）：按 `SKILL.md` 第 7 节在**顶层**写 `hostRules`，让 Renovate 用 secret 拉取，此时不再需要上面的跳过规则。App 模式 secret 在 `developer.mend.io` → Org Settings → Credentials 配；自托管在 bot `config.js` / 环境变量配，仓库配置里只放 `{{ secrets.NAME }}` 引用，不放明文。
 - 需要两处 Dockerfile 版本一致时，用 `prBodyNotes` 提醒同步：
 
   ```json5

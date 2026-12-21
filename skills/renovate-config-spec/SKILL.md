@@ -108,6 +108,7 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
+  // 可选：私有 Docker 镜像凭据见第 7 节；无 secret 时整段不写。
   enabledManagers: ["gomod", "github-actions"], // 按第 4 节选择
   automerge: false,
   packageRules: [
@@ -163,7 +164,7 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
 
 **不在表内的语言**：先用官方列表确认标识符（见 `references/config-reference.md`），不要凭语言名猜 manager ID。若某语言没有现成 manager，可用 `regex` 自定义 manager（需配 `managerFilePatterns` + `matchStrings`，见官方 regex manager 文档）。
 
-私有仓库镜像（如 `docker.cnb.cool/...`）需要凭据时，不开对应扫描或用 `packageRules` 的 `enabled: false` 跳过，并在注释里说明凭据由 dependabot.yml 的 `registries` 提供。
+私有仓库镜像（如 `docker.cnb.cool/...`）需要凭据时：默认不开对应扫描或用 `packageRules` 的 `enabled: false` 跳过，并在注释里说明凭据由 dependabot.yml 的 `registries` 提供；若平台侧已配置对应 secret，可改按第 7 节的可选 `hostRules` 让 Renovate 直接扫描。
 
 ## 5. packageRules 组织
 
@@ -200,7 +201,40 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
 - **标签**：dependabot 的标签名放进顶层 `labels`（第 2 节固定项），`renovate` 用于区分来源。
 - **无需去重**：两者可能对同一依赖各开一个 PR，靠分支前缀与 `renovate` 标签区分即可，不为去重而关闭其中一个。
 
-## 7. 校验清单（写完逐条核对）
+## 7. 可选：私有 Docker 镜像凭据（hostRules）
+
+仅当项目引用私有 registry 镜像（如 `docker.cnb.cool/...`、`docker.cnb.build/...`）**且平台侧已配置对应 secret** 时启用；没有凭据就用第 4 节的跳过方式，不要写本段。这是**可选段**，不属于第 2 节固定 5 项，也不进 `packageRules`。
+
+App 模式在 `developer.mend.io` → Organization Settings → Credentials → Add Secret 配好 `CNB_DOCKER_TOKEN`（组织级 secret 被所有仓库继承），仓库配置里只写引用：
+
+```json5
+  // 可选：私有 CNB 镜像凭据；无此 secret 时整段删除，不要留空引用。
+  // 明文只在 developer.mend.io 的 Credentials 维护，仓库配置里只放引用。
+  hostRules: [
+    {
+      matchHost: "docker.cnb.build",
+      hostType: "docker",
+      username: "cnb",
+      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+    },
+    {
+      matchHost: "docker.cnb.cool",
+      hostType: "docker",
+      username: "cnb",
+      password: "{{ secrets.CNB_DOCKER_TOKEN }}",
+    },
+  ],
+```
+
+约束：
+
+- 自托管（CLI / CI）**不能照抄**：先在 bot 的 `config.js` / 环境变量定义同名 secret（如 `secrets: { CNB_DOCKER_TOKEN: process.env.CNB_DOCKER_TOKEN }`），否则 `{{ secrets.CNB_DOCKER_TOKEN }}` 渲染报 secret not found；更推荐 bot 管理员在全局 `hostRules` 配一次，仓库配置里不写。
+- `matchHost` 用不带协议的域名，匹配该域及子域；必须和 Dockerfile 的 `FROM` 里的 host 一致，写成 `https://...` 或带路径会匹配不到。
+- 禁止写明文 `password`；`username: "cnb"` 按 CNB registry 实际要求调整。
+- `hostRules` 是顶层字段，按第 3 节顺序写在 `enabledManagers` 之前；不影响固定 5 项，也不进 `packageRules`。
+- 配了 `hostRules` 就删除第 4 节里针对这些镜像的 `enabled: false` 跳过规则，避免同一镜像既跳过又配凭据。
+
+## 8. 校验清单（写完逐条核对）
 
 1. `extends` 与运行方式匹配：GitHub App 无 `mergeConfidence:*`，自托管含 `mergeConfidence:all-badges`。
 2. 全文搜索 `age-confidence-badges`，在**生成的 renovate.json5 配置**中结果必须为 0（本文档与 references 反例表里的禁止说明不算）。
@@ -211,6 +245,7 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
 7. `commitMessagePrefix` 与 `dependabot.yml` 前缀一致；`automerge: false`。
 8. `packageRules` 里每个启用的 manager 都有 `minimumReleaseAge`，且值等于该生态在 `dependabot.yml` 的 `cooldown.default-days`（gomod / actions / pip / dockerfile 为 `"0 days"`，npm 为 `"1 day"`）；没有只写在顶层的 `minimumReleaseAge`。
 9. JSON5 语法有效（注释与尾逗号合法），可被 Renovate 解析。
+10. 若写了可选 `hostRules`：确认 secret 已在平台侧配置（App 在 developer.mend.io Credentials；自托管在 bot config），`matchHost` 与 Dockerfile 的 `FROM` host 一致，无明文密码，且已删除对应镜像的 `enabled: false` 跳过规则；未配 secret 的项目不得保留本段。
 
 ## 附带资源
 
