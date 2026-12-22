@@ -108,6 +108,7 @@ jobs:
       dist_tag: ${{ steps.meta.outputs.dist_tag }}
       latest: ${{ steps.meta.outputs.latest }}
       exists: ${{ steps.version_exists.outputs.exists }}
+      scripts_changed: ${{ steps.scripts_changed.outputs.changed }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -123,6 +124,25 @@ jobs:
           default_nightly: true
           fetch_tags: true
           nightly_fallback: zero
+
+      # 只有 scripts/ 有变化时才继续生成 dist、打包与发布 npm。
+      - name: 判断 scripts 目录是否有变更
+        id: scripts_changed
+        shell: bash
+        env:
+          TAG: ${{ steps.parse.outputs.tag }}
+        run: |
+          set -euo pipefail
+          changed=""
+          if ! changed="$(bash scripts/ci/changed-scripts.sh --tag "${TAG:-}")"; then
+            echo "::warning::判断 scripts 变更失败，按有变更处理"
+            changed="scripts"
+          fi
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # channel / prerelease 都直接取插件输出，这里只做渠道到 npm dist-tag 的映射。
       - name: 计算发布参数（渠道 / 预发布 / latest）
@@ -177,6 +197,7 @@ jobs:
 
   publish-npm:
     needs: version-gate
+    if: needs.version-gate.outputs.exists != 'true' && needs.version-gate.outputs.scripts_changed == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: write

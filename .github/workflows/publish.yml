@@ -89,6 +89,7 @@ jobs:
       dist_tag: ${{ steps.meta.outputs.dist_tag }}
       latest: ${{ steps.meta.outputs.latest }}
       exists: ${{ steps.version_exists.outputs.exists }}
+      scripts_changed: ${{ steps.scripts_changed.outputs.changed }}
     env:
       VERSION: ${{ github.event_name == 'schedule' && 'nightly' || inputs.version }}
     steps:
@@ -119,6 +120,26 @@ jobs:
           version: ${{ steps.version.outputs.TAG }}
           default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式设置 version: nightly；版本号非空时原样解析，不受该开关影响
           fetch_tags: false
+
+      # 只有 scripts/ 有变化时才继续生成 dist、打包项目与发布 npm；
+      # 没有变化时跳过这些步骤，只保留 Tag / Release（Skill 变更仍可随 Release 发布）。
+      - name: 判断 scripts 目录是否有变更
+        id: scripts_changed
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve_version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          changed=""
+          if ! changed="$(bash scripts/ci/changed-scripts.sh --tag "${TAG:-}")"; then
+            echo "::warning::判断 scripts 变更失败，按有变更处理"
+            changed="scripts"
+          fi
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # channel / prerelease 都直接取插件输出，这里只做渠道到 npm dist-tag 的映射。
       - name: 计算发布参数（渠道 / 预发布 / latest）
@@ -237,7 +258,7 @@ jobs:
       # 包内的 dist/ 是 scripts/ 的压缩副本（make minify-shell 的产物），
       # 平时被 .gitignore 忽略，发布前现生成；生成失败说明脚本本身有问题，直接拦住发布。
       - name: 生成 dist 压缩副本
-        if: needs.version-gate.outputs.exists != 'true'
+        if: needs.version-gate.outputs.exists != 'true' && needs.version-gate.outputs.scripts_changed == 'true'
         shell: bash
         run: bash scripts/minify.sh shell
 
@@ -245,7 +266,7 @@ jobs:
       # dist/ 在 package.json 的 files 白名单里，会随 npm 包一起发布。
       # version_pkg 带 `~` 不是合法 semver，只用于辅助制品命名；package.json 仍用 version。
       - name: 写入构建版本元数据
-        if: needs.version-gate.outputs.exists != 'true'
+        if: needs.version-gate.outputs.exists != 'true' && needs.version-gate.outputs.scripts_changed == 'true'
         shell: bash
         env:
           TAG: ${{ needs.version-gate.outputs.tag }}
@@ -290,7 +311,7 @@ jobs:
       # GitHub Packages 上的包名必须是 @<repo owner>/...，与 npm 公共源、CNB 制品库不同，
       # 所以发布前改 package.json 的 name；files 字段（scripts + dist）保持不变。
       - name: 写入版本号与 GitHub Packages 包名
-        if: needs.version-gate.outputs.exists != 'true'
+        if: needs.version-gate.outputs.exists != 'true' && needs.version-gate.outputs.scripts_changed == 'true'
         shell: bash
         env:
           PACKAGE_VERSION: ${{ needs.version-gate.outputs.version }}
@@ -302,8 +323,9 @@ jobs:
           npm pack --dry-run --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const raw=JSON.parse(s);const j=Array.isArray(raw)?raw[0]:raw[Object.keys(raw)[0]];console.log("包内文件 "+j.files.length+" 个，共 "+j.size+" 字节")})'
 
       # 把发布内容（package.json files 白名单：scripts + dist，加 npm 强制收录的
-      # package.json / README.md / LICENSE）以及整个 skills/ 目录分别打包成 .tar.gz 和 .zip，
-      # 文件名用项目名 + 版本号；skills 包用 skills-<版本号>。
+      # package.json / README.md / LICENSE）打包成 .tar.gz 和 .zip，文件名用项目名 + 版本号。
+      # skills 整包用 skills-<版本号>，只有自上一个发布 Tag 以来有 Skill 变更时才打包
+      # （由 changed-skills.sh 判断），无变更的版本不重复上传同一份 skills 压缩包。
       # 工具缺失只告警；打包失败不让发布工作流异常。
       - name: 打包项目
         if: needs.version-gate.outputs.exists != 'true'
@@ -311,49 +333,72 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.version-gate.outputs.version }}
+          TAG: ${{ needs.version-gate.outputs.tag }}
+          SCRIPTS_CHANGED: ${{ needs.version-gate.outputs.scripts_changed }}
         run: |
           set -euo pipefail
           if [ -z "$VERSION" ]; then
             echo "::warning::版本号为空，跳过打包"
             exit 0
           fi
-          base="ci-templates-${VERSION}"
-          present=()
-          for f in package.json README.md LICENSE scripts dist; do
-            [ -e "$f" ] && present+=("$f")
-          done
-          if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
-            tar -czf "${base}.tar.gz" "${present[@]}"
-          else
-            echo "::warning::未找到 tar/gzip，跳过 .tar.gz"
-          fi
-          if command -v zip >/dev/null 2>&1; then
-            zip -qr "${base}.zip" "${present[@]}"
-          else
-            echo "::warning::未找到 zip，跳过 .zip"
-          fi
-
-          # 归档前把每个 skill 的 frontmatter version 同步为本次发布版本。
-          if ls skills/*/SKILL.md >/dev/null 2>&1; then
-            bash scripts/ci/sync-skill-version.sh "$VERSION"
-          else
-            echo "::warning::未找到 skills/*/SKILL.md，跳过版本同步"
-          fi
-
-          skills_base="skills-${VERSION}"
-          if [ -d skills ]; then
+          if [ "$SCRIPTS_CHANGED" = 'true' ]; then
+            base="ci-templates-${VERSION}"
+            present=()
+            for f in package.json README.md LICENSE scripts dist; do
+              [ -e "$f" ] && present+=("$f")
+            done
             if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
-              tar -czf "${skills_base}.tar.gz" skills
+              tar -czf "${base}.tar.gz" "${present[@]}"
             else
-              echo "::warning::未找到 tar/gzip，跳过 skills .tar.gz"
+              echo "::warning::未找到 tar/gzip，跳过 .tar.gz"
             fi
             if command -v zip >/dev/null 2>&1; then
-              zip -qr "${skills_base}.zip" skills
+              zip -qr "${base}.zip" "${present[@]}"
             else
-              echo "::warning::未找到 zip，跳过 skills .zip"
+              echo "::warning::未找到 zip，跳过 .zip"
             fi
           else
-            echo "::warning::未找到 skills 目录，跳过 skills 压缩包"
+            echo "scripts 目录无变更，跳过项目压缩包"
+          fi
+
+          # 只有 Skill 有变更时才同步版本并打 skills 整包；
+          # changed-skills.sh 输出为空表示自上一个发布 Tag 以来没有 Skill 变更。
+          changed_skills=""
+          if ! changed_skills="$(bash scripts/ci/changed-skills.sh --tag "${TAG:-}")"; then
+            echo "::warning::判断 Skill 变更失败，按有变更处理"
+            changed_skills="unknown"
+          fi
+
+          if [ -z "$changed_skills" ]; then
+            echo "自上一个发布 Tag 以来没有 Skill 变更，跳过 skills 压缩包"
+          else
+            if [ "$changed_skills" != 'unknown' ]; then
+              echo "本次有变更的 Skill："
+              printf '%s\n' "$changed_skills" | sed 's/^/  /'
+            fi
+
+            # 归档前把每个 skill 的 frontmatter version 同步为本次发布版本。
+            if ls skills/*/SKILL.md >/dev/null 2>&1; then
+              bash scripts/ci/sync-skill-version.sh "$VERSION"
+            else
+              echo "::warning::未找到 skills/*/SKILL.md，跳过版本同步"
+            fi
+
+            skills_base="skills-${VERSION}"
+            if [ -d skills ]; then
+              if command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1; then
+                tar -czf "${skills_base}.tar.gz" skills
+              else
+                echo "::warning::未找到 tar/gzip，跳过 skills .tar.gz"
+              fi
+              if command -v zip >/dev/null 2>&1; then
+                zip -qr "${skills_base}.zip" skills
+              else
+                echo "::warning::未找到 zip，跳过 skills .zip"
+              fi
+            else
+              echo "::warning::未找到 skills 目录，跳过 skills 压缩包"
+            fi
           fi
       # 压缩包已生成，创建 Release 时一并作为版本附件上传。
       - name: 创建 Release
@@ -379,7 +424,7 @@ jobs:
 
       # Release 已成功后再发布 npm；前面任一步失败都不会动制品库。
       - name: 发布到 GitHub Packages
-        if: needs.version-gate.outputs.exists != 'true'
+        if: needs.version-gate.outputs.exists != 'true' && needs.version-gate.outputs.scripts_changed == 'true'
         shell: bash
         env:
           DIST_TAG: ${{ needs.version-gate.outputs.dist_tag }}
@@ -418,6 +463,7 @@ jobs:
   # 由 publish-npm.yml 自己的门禁查 npm 公共源判定。
   publish-npm:
     needs: [version-gate, release]
+    if: needs.version-gate.outputs.scripts_changed == 'true'
     permissions:
       contents: write
       id-token: write
