@@ -1,5 +1,5 @@
 name: 'Fetch CI Template Scripts'
-description: '把 ci-templates 仓库里的模板脚本直接复制到当前仓库（缺失就复制，已存在则覆盖）'
+description: '把 ci-templates 仓库里的模板脚本复制到当前仓库（缺失就复制，内容一致跳过，不同则覆盖）'
 author: 'dtapps'
 branding:
   icon: 'download-cloud'
@@ -14,6 +14,10 @@ inputs:
     description: '落盘根目录，留空为当前工作区'
     required: false
     default: ''
+  cache:
+    description: '内容一致时跳过不写盘（默认 true；设为 false 则始终覆盖）'
+    required: false
+    default: 'true'
 
 outputs:
   version:
@@ -28,6 +32,7 @@ runs:
       env:
         INPUT_WITH: ${{ inputs.with }}
         INPUT_ROOT: ${{ inputs.root }}
+        INPUT_CACHE: ${{ inputs.cache }}
         ACTION_REF: ${{ github.action_ref }}
         CI_TEMPLATES_SOURCE: github
       run: |
@@ -37,6 +42,15 @@ runs:
         dst="${INPUT_ROOT:-$GITHUB_WORKSPACE}"
         dst="${dst%/}"
         script="$src/scripts/ci/fetch-scripts.sh"
+
+        case "${INPUT_CACHE:-true}" in
+          true | 1 | yes | on) cache=1 ;;
+          false | 0 | no | off) cache=0 ;;
+          *)
+            printf '错误：输入 cache 只能是 true 或 false（当前：%s）\n' "${INPUT_CACHE:-}" >&2
+            exit 2
+            ;;
+        esac
 
         tmp=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fetch-scripts.XXXXXX")
         trap 'rm -f "$tmp" "$tmp.list"' EXIT HUP INT TERM
@@ -65,13 +79,31 @@ runs:
             printf '错误：模板文件不存在：%s\n' "$s" >&2
             exit 1
           fi
+          if [ "$cache" = '1' ] && [ -f "$dst/$d" ] && cmp -s "$src/$s" "$dst/$d"; then
+            if [ "$s" = "$d" ]; then
+              printf '= 一致（跳过）：%s\n' "$d"
+            else
+              printf '= 一致（跳过）：%s -> %s\n' "$s" "$d"
+            fi
+            continue
+          fi
+          existed=0
+          [ -f "$dst/$d" ] && existed=1
           mkdir -p "$dst/${d%/*}"
           cp "$src/$s" "$dst/$d"
           chmod +x "$dst/$d" 2>/dev/null || true
-          if [ "$s" = "$d" ]; then
-            printf '✓ 已复制：%s\n' "$d"
+          if [ "$existed" = '1' ]; then
+            if [ "$s" = "$d" ]; then
+              printf '✓ 已更新：%s\n' "$d"
+            else
+              printf '✓ 已更新：%s -> %s\n' "$s" "$d"
+            fi
           else
-            printf '✓ 已复制：%s -> %s\n' "$s" "$d"
+            if [ "$s" = "$d" ]; then
+              printf '✓ 新增：%s\n' "$d"
+            else
+              printf '✓ 新增：%s -> %s\n' "$s" "$d"
+            fi
           fi
         done <"$tmp.list"
 
