@@ -36,7 +36,7 @@
 #
 # https://github.com/actions/checkout
 # https://github.com/softprops/action-gh-release
-name: Release Package
+name: 发布全部版本（Releases、NPM、Skill）
 
 on:
   workflow_dispatch:
@@ -334,14 +334,18 @@ jobs:
         env:
           VERSION: ${{ needs.version-gate.outputs.version }}
           TAG: ${{ needs.version-gate.outputs.tag }}
-          SCRIPTS_CHANGED: ${{ needs.version-gate.outputs.scripts_changed }}
         run: |
           set -euo pipefail
           if [ -z "$VERSION" ]; then
             echo "::warning::版本号为空，跳过打包"
             exit 0
           fi
-          if [ "$SCRIPTS_CHANGED" = 'true' ]; then
+          changed_scripts=""
+          if ! changed_scripts="$(bash scripts/ci/changed-scripts.sh --tag "${TAG:-}")"; then
+            echo "::warning::判断 scripts 变更失败，按有变更处理"
+            changed_scripts="scripts"
+          fi
+          if [ -n "$changed_scripts" ]; then
             base="ci-templates-${VERSION}"
             present=()
             for f in package.json README.md LICENSE scripts dist; do

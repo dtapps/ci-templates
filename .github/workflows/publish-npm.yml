@@ -52,7 +52,7 @@
 # 还要多背一个供应链依赖，而且表达不了下面「版本已存在就告警放过」的容错。
 #
 # https://github.com/actions/checkout
-name: Release Public NPM
+name: 发布 NPM 版本
 
 on:
   # 由 publish.yml 的 version-gate 门禁通过后调用，版本号原样传进来。
@@ -377,10 +377,20 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.version-gate.outputs.version }}
+          TAG: ${{ needs.version-gate.outputs.tag }}
         run: |
           set -euo pipefail
           if [ -z "$VERSION" ]; then
             echo "::warning::版本号为空，跳过打包"
+            exit 0
+          fi
+          changed_scripts=""
+          if ! changed_scripts="$(bash scripts/ci/changed-scripts.sh --tag "${TAG:-}")"; then
+            echo "::warning::判断 scripts 变更失败，按有变更处理"
+            changed_scripts="scripts"
+          fi
+          if [ -z "$changed_scripts" ]; then
+            echo "scripts 目录无变更，跳过项目压缩包"
             exit 0
           fi
           base="ci-templates-npm-${VERSION}"

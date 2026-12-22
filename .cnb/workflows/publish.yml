@@ -417,7 +417,12 @@
           echo "版本号为空，跳过打包"
           exit 0
         fi
-        if [ "${SCRIPTS_CHANGED:-false}" = "true" ]; then
+        changed_scripts=""
+        if ! changed_scripts="$(bash scripts/ci/changed-scripts.sh --tag "${TAG:-}")"; then
+          echo "判断 scripts 变更失败，按有变更处理" >&2
+          changed_scripts="scripts"
+        fi
+        if [ -n "$changed_scripts" ]; then
           base="ci-templates-${VERSION}"
           present=""
           for f in package.json README.md LICENSE scripts dist; do
