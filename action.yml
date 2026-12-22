@@ -1,0 +1,80 @@
+name: 'Fetch CI Template Scripts'
+description: '把 ci-templates 仓库里的模板脚本直接复制到当前仓库（缺失就复制，已存在则覆盖）'
+author: 'dtapps'
+branding:
+  icon: 'download-cloud'
+  color: 'blue'
+
+inputs:
+  with:
+    description: '额外分组：release / skill / fpk / wails3 / goreleaser，逗号或空格分隔可组合'
+    required: false
+    default: ''
+  root:
+    description: '落盘根目录，留空为当前工作区'
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: '模板版本（即 uses 里的 ref，例如 v1.3.0）'
+    value: ${{ steps.copy.outputs.version }}
+
+runs:
+  using: 'composite'
+  steps:
+    - id: copy
+      shell: sh
+      env:
+        INPUT_WITH: ${{ inputs.with }}
+        INPUT_ROOT: ${{ inputs.root }}
+        ACTION_REF: ${{ github.action_ref }}
+        CI_TEMPLATES_SOURCE: github
+      run: |
+        set -eu
+
+        src="${GITHUB_ACTION_PATH}"
+        dst="${INPUT_ROOT:-$GITHUB_WORKSPACE}"
+        dst="${dst%/}"
+        script="$src/scripts/ci/fetch-scripts.sh"
+
+        tmp=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/fetch-scripts.XXXXXX")
+        trap 'rm -f "$tmp" "$tmp.list"' EXIT HUP INT TERM
+
+        # 清单以 fetch-scripts.sh 为准，这里只解析 --list 的输出，不重复维护
+        export CI_TEMPLATES_WITH="${INPUT_WITH:-}"
+        sh "$script" --list >"$tmp"
+        awk 'seen { print } /^清单（/ { seen = 1 }' "$tmp" >"$tmp.list"
+
+        version="${ACTION_REF:-}"
+        printf '模板版本：%s\n' "${version:-unknown}"
+
+        while IFS= read -r entry; do
+          [ -n "$entry" ] || continue
+          case "$entry" in
+            *' -> '*)
+              s=${entry%% -> *}
+              d=${entry#* -> }
+              ;;
+            *)
+              s=$entry
+              d=$entry
+              ;;
+          esac
+          if [ ! -f "$src/$s" ]; then
+            printf '错误：模板文件不存在：%s\n' "$s" >&2
+            exit 1
+          fi
+          mkdir -p "$dst/${d%/*}"
+          cp "$src/$s" "$dst/$d"
+          chmod +x "$dst/$d" 2>/dev/null || true
+          if [ "$s" = "$d" ]; then
+            printf '✓ 已复制：%s\n' "$d"
+          else
+            printf '✓ 已复制：%s -> %s\n' "$s" "$d"
+          fi
+        done <"$tmp.list"
+
+        if [ -n "${GITHUB_OUTPUT:-}" ]; then
+          printf 'version=%s\n' "${version:-unknown}" >>"$GITHUB_OUTPUT"
+        fi

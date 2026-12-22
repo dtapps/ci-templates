@@ -19,3 +19,4 @@
 | [GoReleaser 打包规范（OpenWrt）](goreleaser-packaging-spec-openwrt/SKILL.md)                                    | OpenWrt 子集：Linux 包格式只留 apk 并新增 ipk（opkg），另有通用归档；去掉 deb / rpm / pkg.tar.zst 与 darwin / windows。                  |
 | [Wails3 + GoReleaser 打包规范](goreleaser-packaging-spec-wails3/SKILL.md)                                       | 面向 Wails v3 + Wake 桌面应用：Wake 构建并发布安装包，GoReleaser 复制安装包、把升级器载荷打成 tar.gz / zip 并生成 `SHA256SUMS`。         |
 | [Renovate 配置规范](renovate-config-spec/SKILL.md)                                                              | 面向 `.github/renovate.json5`：按运行方式决定 Merge Confidence 徽章策略，固定面板文案与标签，按技术栈选择 manager 与 packageRules。      |
+| [GitHub CI 模板脚本 Action 使用](github-ci-templates-action-use/SKILL.md)                                       | 在 GitHub Actions 中使用 `dtapps/ci-templates` Action 复制 CI 模板脚本，按 `with` 分组选择，版本由 `uses` 的 ref 固定。                  |
