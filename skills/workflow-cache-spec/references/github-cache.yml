@@ -19,26 +19,26 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.GO_PATH_DIR }}/pkg/mod
-          key: ${{ runner.os }}-go-mod-${{ hashFiles('**/go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-go-mod-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            ${{ runner.os }}-go-mod-
+            ${{ runner.os }}-${{ runner.arch }}-go-mod-
 
       - name: 缓存 Go build 缓存
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/.cache/go-build', env.HOME) }}
-          key: ${{ runner.os }}-go-build-${{ hashFiles('**/go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-go-build-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            ${{ runner.os }}-go-build-
+            ${{ runner.os }}-${{ runner.arch }}-go-build-
 
       - name: 缓存 golangci-lint 缓存
         if: steps.dedup.outputs.skip != 'true'
         uses: actions/cache@v6
         with:
           path: ${{ format('{0}/.cache/golangci-lint', env.HOME) }}
-          key: ${{ runner.os }}-golangci-lint-${{ hashFiles('**/go.sum') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-golangci-lint-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            ${{ runner.os }}-golangci-lint-
+            ${{ runner.os }}-${{ runner.arch }}-golangci-lint-
 
       - name: 获取 pnpm store 目录
         id: pnpm-store
@@ -49,9 +49,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.PNPM_STORE_DIR }}
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('frontend/pnpm-lock.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-pnpm-
+            ${{ runner.os }}-${{ runner.arch }}-pnpm-
 
       - name: 获取 npm 缓存目录
         id: npm-cache
@@ -62,9 +62,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.NPM_CACHE_DIR }}
-          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-npm-${{ hashFiles('**/package-lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-npm-
+            ${{ runner.os }}-${{ runner.arch }}-npm-
 
       - name: 获取 Wails3 Wake 缓存目录
         id: wails3-cache
@@ -80,14 +80,16 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.WAILS3_WAKE_PROJECT_CACHE }}
-          key: ${{ runner.os }}-wails3-wake-project-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml')
+            }}
           restore-keys: |
-            ${{ runner.os }}-wails3-wake-project-
+            ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-
 
       - name: 缓存 Wails3 Wake 产物缓存
         uses: actions/cache@v6
         with:
           path: ${{ env.WAILS3_WAKE_SYSTEM_CACHE }}/artifacts
-          key: ${{ runner.os }}-wails3-wake-artifacts-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-${{ hashFiles('wails.yaml', 'go.sum', 'frontend/pnpm-lock.yaml')
+            }}
           restore-keys: |
-            ${{ runner.os }}-wails3-wake-artifacts-
+            ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-

@@ -18,9 +18,9 @@ display_name: "工作流缓存规范"
 
 display_name_en: "Workflow Cache Spec"
 
-description_zh: "定义 GitHub Actions 与 CNB 流水线的缓存写法：按工具选缓存项、目录由工具自身给出、key 以系统开头并按锁文件 hash 变化。"
+description_zh: "定义 GitHub Actions 与 CNB 流水线的缓存写法：按工具选缓存项、目录由工具自身给出、key 以系统+架构开头并按锁文件 hash 变化。"
 
-description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick caches by tool, resolve paths from the tool itself, and key on OS plus lockfile hash."
+description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick caches by tool, resolve paths from the tool itself, and key on OS and arch plus lockfile hash."
 
 ---
 
@@ -40,14 +40,16 @@ description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick 
 
 只缓存项目里真实存在的东西，没有就不写。判定依据是仓库文件与 workflow 里已有的步骤，不是语言「通常」用什么。
 
-| 缓存项           | 判定依据                                           | 缓存目录                                                                                                                 | key 维度                                                                 |
-|------------------|----------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
-| Go module        | 仓库有 `go.mod` / `go.sum`                         | `$(go env GOPATH)/pkg/mod`                                                                                               | `runner.os` + `hashFiles('**/go.sum')`                                   |
-| Go build 缓存    | 同上                                               | `$(go env GOCACHE)`（Linux 默认 `$HOME/.cache/go-build`）                                                                | `runner.os` + `hashFiles('**/go.sum')`                                   |
-| pnpm store       | 仓库有 `pnpm-lock.yaml`，或 workflow 里跑 `pnpm`   | `pnpm config get store-dir`（或 `pnpm store path --silent`）                                                             | `runner.os` + 锁文件 hash                                                |
-| npm 缓存         | 仓库有 `package-lock.json` / `npm-shrinkwrap.json` | `npm config get cache`（Linux 默认 `$HOME/.npm`）                                                                        | `runner.os` + 锁文件 hash                                                |
-| golangci-lint    | workflow 里有 golangci-lint 步骤                   | `$HOME/.cache/golangci-lint`（可用 `GOLANGCI_LINT_CACHE` 改）                                                            | `runner.os` + 矩阵架构 + `hashFiles('**/go.sum')`                        |
-| Wails3 Wake 缓存 | 仓库有 `wails.yaml` 且用 Wake 构建                 | `go tool wails3-wake-cli cache project` 与 `cache system` 输出的两处（`.wails` + `<UserCacheDir>/wails/wake/artifacts`） | `runner.os` +（可选矩阵维度）+ `wails.yaml` / `go.sum` / 前端锁文件 hash |
+| 缓存项           | 判定依据                                           | 缓存目录                                                                                                                 | key 维度                                                    |
+|------------------|----------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|
+| Go module        | 仓库有 `go.mod` / `go.sum`                         | `$(go env GOPATH)/pkg/mod`                                                                                               | `hashFiles('**/go.sum')`                                    |
+| Go build 缓存    | 同上                                               | `$(go env GOCACHE)`（Linux 默认 `$HOME/.cache/go-build`）                                                                | `hashFiles('**/go.sum')`                                    |
+| pnpm store       | 仓库有 `pnpm-lock.yaml`，或 workflow 里跑 `pnpm`   | `pnpm config get store-dir`（或 `pnpm store path --silent`）                                                             | 锁文件 hash                                                 |
+| npm 缓存         | 仓库有 `package-lock.json` / `npm-shrinkwrap.json` | `npm config get cache`（Linux 默认 `$HOME/.npm`）                                                                        | 锁文件 hash                                                 |
+| golangci-lint    | workflow 里有 golangci-lint 步骤                   | `$HOME/.cache/golangci-lint`（可用 `GOLANGCI_LINT_CACHE` 改）                                                            | 矩阵架构（可选）+ `hashFiles('**/go.sum')`                  |
+| Wails3 Wake 缓存 | 仓库有 `wails.yaml` 且用 Wake 构建                 | `go tool wails3-wake-cli cache project` 与 `cache system` 输出的两处（`.wails` + `<UserCacheDir>/wails/wake/artifacts`） | （可选矩阵维度）+ `wails.yaml` / `go.sum` / 前端锁文件 hash |
+
+上表所有 key 都以 `${{ runner.os }}-${{ runner.arch }}` 前缀开头（系统 + 架构，`runner.arch` 是 runner 内置上下文，无需 matrix），表中只列额外维度。
 
 其它生态（yarn / bun / pip / uv / cargo / gradle / maven / bundler / playwright / pre-commit / terraform / Docker buildx）的取值命令、key 与实现见 `references/github-extra-caches.yml`，原则同上表。
 
@@ -63,16 +65,16 @@ Go 相关的缓存边界（容易多配或少配）：
 
 - **test 结果缓存与 fuzz corpus 就在 `GOCACHE` 里**，不需要单独加一段；`go test -count=1` 会绕过它。
 - **`$(go env GOPATH)/bin` 不要缓存**：`go install` 出来的工具二进制会随版本变化而过期，且编译产物已在 `GOCACHE` 里；工具本身该用 `go get -tool pkg@version`（Go 1.24+）或 action 固定版本。
-- **module / build 缓存不按 `GOOS` / `GOARCH` 分 key**：`GOCACHE` 内部已按构建参数分别寻址，矩阵里共用一份反而更省；只有「写入内容随架构不同」的缓存（如 golangci-lint 分析结果）才把架构写进 key。
+- **key 前缀统一带架构**：module / build / golangci-lint 与其它缓存同一形态（系统 + 架构开头）。`GOCACHE` 内部按构建参数寻址，带架构前缀会多占一份配额，属可接受代价；交叉编译矩阵（目标架构 ≠ runner 架构）时把 `${{ matrix.goarch }}` 追加在架构之后，golangci-lint 缓存尤其需要。
 
 ## 第 2 节：通用规则（两个平台都适用）
 
 > 规则 2～6、9～11 描述的是 GitHub 的 key / restore-keys 机制；CNB 没有 key，靠「卷路径」表达同样的意图（`group` 只在 MR 只读复用主分支缓存时才用，见第 4 节）。规则 1、7、8 两边都成立。
 
 1. **目录由工具自己给出**：`go env GOPATH` / `go env GOCACHE` / `pnpm config get store-dir` / `npm config get cache` / `go tool wails3-wake-cli cache project|system` / golangci-lint 默认 `$HOME/.cache/golangci-lint`。禁止硬编码 `~/go/pkg/mod`、`~/Library/Caches/wails` 这类猜出来的路径，runner 用户、自定义 GOPATH、pnpm store 与缓存根目录在不同环境下都会变。
-2. **key 一律以 `runner.os` 开头**：`${{ runner.os }}-<工具段>-...`，跨 OS 的模块与构建缓存不能复用；矩阵构建再把 `goarch` 等维度接在 OS 之后。
-3. **key = 固定前缀 + 锁文件 hash**：`{{ runner.os }}-go-mod-{{ hashFiles('**/go.sum') }}`、`{{ runner.os }}-pnpm-{{ hashFiles('**/pnpm-lock.yaml') }}`。锁文件变了 key 自动变化。
-4. **`restore-keys` 必须与 key 同前缀**，只去掉末尾的 hash 段（如 `{{ runner.os }}-go-mod-`）。前缀不一致会永远回退不到，等于白配。
+2. **key 一律以「系统 + 架构」开头**：`${{ runner.os }}-${{ runner.arch }}-<工具段>-...`。`runner.arch` 是 runner 内置上下文（X64 / ARM64），单 job 没有 matrix 也能取到；交叉编译矩阵的目标架构与 runner 不同时，再把 `${{ matrix.goarch }}` / `${{ matrix.profile }}` 追加在架构之后。
+3. **key = 固定前缀 + 锁文件 hash**：`${{ runner.os }}-${{ runner.arch }}-go-mod-${{ hashFiles('**/go.sum') }}`、`${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}`。锁文件变了 key 自动变化。
+4. **`restore-keys` 必须与 key 同前缀**，只去掉末尾的 hash 段（如 `${{ runner.os }}-${{ runner.arch }}-go-mod-`）。前缀不一致会永远回退不到，等于白配。
 5. **缓存步骤必须在 `actions/checkout` 之后**：`hashFiles` 读的是工作区文件，checkout 之前调用返回空字符串，key 退化成固定值，会命中别人的脏缓存。
 6. **缓存步骤必须在「下载依赖 / 编译 / 分析」之前**，否则本次构建用不上；`restore-keys` 回退时要接受「缓存版本旧一点」，靠后续 `install` / `mod download` 补齐增量。
 7. **不缓存**：`node_modules`、`vendor`、`dist`、安装包、编译产物、任何含凭据或 token 的文件。唯一例外是 Wails3 Wake 的工作区 `.wails`（见 3.8，key 必须由输入文件决定）。
@@ -98,7 +100,7 @@ Go 相关的缓存边界（容易多配或少配）：
 pnpm 的 store 是项目/系统可配路径（不等于 GOPATH 那种固定位置），必须问 pnpm 自己要。实现见 `references/github-cache.yml` 的 `cache` job（`获取 pnpm store 目录` → `缓存 pnpm store 目录`）。
 
 - 锁文件路径写**实际位置**（yml 里示例是 `frontend/pnpm-lock.yaml`）；前端在仓库根就写 `pnpm-lock.yaml`；不确定就写 `**/pnpm-lock.yaml`。
-- key 与 `restore-keys` 都以 `${{ runner.os }}-` 开头，工具段紧随其后（`-pnpm-`），和 Go 的 `-go-mod-` / `-go-build-`、lint 的 `-golangci-lint-` 保持同一形态；不要把 OS 放到工具段后面（`pnpm-${{ runner.os }}-`）。
+- key 与 `restore-keys` 都以 `${{ runner.os }}-${{ runner.arch }}-` 开头，工具段紧随其后（`-pnpm-`），和 Go 的 `-go-mod-` / `-go-build-`、lint 的 `-golangci-lint-` 保持同一形态；不要把系统 / 架构放到工具段后面（`pnpm-${{ runner.os }}-`）。
 - 顺序：`setup-node` → `pnpm/action-setup`（或 `corepack enable`）→ 获取 store 目录 → 缓存 → `pnpm install`。
 - `pnpm config get store-dir` 返回空时改用 `pnpm store path --silent`（部分版本 CI 下 store-dir 未显式配置）。
 - 缓存的是 store（内容寻址的包仓库），不是 `node_modules`；`install` 仍要建硬链接，命中后 install 变快但不为零。
@@ -116,7 +118,7 @@ npm 的缓存目录同样由 npm 自己给出（`_cacache` 内容寻址仓库）
 
 实现见 `references/github-cache.yml` 的 `cache` job 里的 `缓存 golangci-lint 缓存` 步骤。
 
-- 示例不带架构维度；按架构分矩阵构建时把 `${{ matrix.goarch }}` 插在 `${{ runner.os }}-` 之后，避免不同架构写同一份 lint 缓存。
+- key 前缀已含 `runner.arch`（单 job 直接可用）；交叉编译矩阵的目标架构与 runner 不同时，把 `${{ matrix.goarch }}` 追加在架构之后，避免不同目标架构写同一份 lint 缓存。
 - `if: steps.dedup.outputs.skip != 'true'` 是配合 `dtapps/ci-dedup-action` 的跳过条件。项目里没有该步骤时**整行删掉**，不要照抄，否则表达式取不到值、缓存永远跳过。
 - 用了 `GOLANGCI_LINT_CACHE` 改目录的，`path` 要跟着改，不能还写 `${{ format('{0}/.cache/golangci-lint', env.HOME) }}`。
 
@@ -162,7 +164,7 @@ npm 的缓存目录同样由 npm 自己给出（`_cacache` 内容寻址仓库）
 | Terraform       | `TF_PLUGIN_CACHE_DIR` 指定的目录                  | `.terraform.lock.hcl`     |
 | Docker 构建     | buildx 的 `type=gha`（不用 `actions/cache`）      | 由 buildx 自己管          |
 
-规则不变：OS 开头、路径由工具给出、锁文件进 key、`restore-keys` 同前缀。单个缓存超过 1～2 GB 时要先量收益再决定（仓库总量只有 10 GB，大缓存会把小缓存挤掉）。
+规则不变：系统+架构开头、路径由工具给出、锁文件进 key、`restore-keys` 同前缀。单个缓存超过 1～2 GB 时要先量收益再决定（仓库总量只有 10 GB，大缓存会把小缓存挤掉）。
 
 ### 3.8 Wails3 / Wake 缓存（`.wails` 与用户级 artifacts 两处）
 
@@ -189,8 +191,8 @@ Wake 把**索引/工作区**和**产物 blob** 分两处存，只缓存其中一
 - `cache system` 输出 `os.UserCacheDir()/wails/wake`，产物 blob 在其下的 `artifacts/`。
 - 用带参数的 `cache project` / `cache system` 取值；不带参数的 `cache` 会输出 `project: ...` / `system: ...` 两行带前缀内容，不适合直接塞进变量。
 - 保存发生在 job 结束时：首次运行若 `artifacts` 还不存在，该路径会被跳过，不影响构建。
-- key 以 `${{ runner.os }}-wails3-wake-` 开头，接着是 `project-` / `artifacts-` 与矩阵维度，最后是输入文件 hash。
-- 示例不带矩阵维度；按架构或 Wake profile 区分缓存时，把 `${{ matrix.goarch }}` / `${{ matrix.profile }}` 插在 `wails3-wake-project-`、`wails3-wake-artifacts-` 之后。
+- key 以 `${{ runner.os }}-${{ runner.arch }}-wails3-wake-` 开头，接着是 `project-` / `artifacts-`，最后是输入文件 hash。
+- 前缀已含系统与架构；按 Wake 构建 profile 区分缓存时，把 `${{ matrix.profile }}` 追加在架构之后。
 - `hashFiles` 必须列全影响 Wake 缓存内容的输入：`wails.yaml`（构建配置与 formats）、`go.sum`、前端锁文件（上例是 `frontend/pnpm-lock.yaml`，前端在别处就换成实际路径）。少列一个就会命中过期产物。
 - `restore-keys` 只回退到 profile 段为止，不要再缩到 `${{ runner.os }}-wails3-wake-project-` 之类：不同 profile 的产物不通用。
 - 用户级 `artifacts` 是内容寻址的机器级目录（不在仓库里），同一 OS 上跨项目复用安全。
@@ -241,7 +243,7 @@ CNB 侧要守的规则：
 1. 只保留了项目真实用到的缓存项：没有 Go 就没有 3.1，没有 pnpm 就没有 3.2，没有 npm 就没有 3.3，没有 golangci-lint 就没有 3.4，不是 Wails3 Wake 就没有 3.8；其它生态按 3.7 从 `references/github-extra-caches.yml` 取，不自己发明路径。
 2. `GO_PATH_DIR` / `PNPM_STORE_DIR` / `NPM_CACHE_DIR` 与 Wails3 两处都有「获取 xxx 路径」步骤，且排在对应缓存步骤之前。
 3. 所有 `path` 都来自工具自身（`go env`、`pnpm config get store-dir`、`npm config get cache`、`go tool wails3-wake-cli cache system`），没有凭空猜的路径。
-4. 每个 key 都以 `runner.os` 开头；矩阵 job 含矩阵维度；非矩阵 job 没有留下空维度。
+4. 每个 key 都以 `${{ runner.os }}-${{ runner.arch }}` 开头；交叉编译矩阵追加了 matrix 维度；没有留下空维度。
 5. 每个 `restore-keys` 与对应 key 同前缀（只差末尾 hash）。
 6. 缓存步骤都在 `actions/checkout` 之后、「下载依赖 / 编译 / 分析」之前。
 7. 没有同时开 `setup-go` / `setup-node` 的内置缓存与手写缓存。
