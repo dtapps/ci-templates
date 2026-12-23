@@ -30,6 +30,7 @@ YAML_TARGETS=(
   "skills/goreleaser-packaging-spec-wails3/"
   "skills/goreleaser-packaging-spec-with-fpk/"
   "skills/renovate-config-spec/"
+  "skills/workflow-cache-spec/"
   ".cnb.yml"
   "action.yml"
   "announcement-cleanup-15.yml"

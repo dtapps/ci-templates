@@ -150,6 +150,7 @@
         skills/goreleaser-packaging-spec-linux-only-cli skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch
         skills/goreleaser-packaging-spec-linux-all-arch-cli skills/goreleaser-packaging-spec-linux-all-arch-with-ipk skills/goreleaser-packaging-spec-non-linux
         skills/goreleaser-packaging-spec-openwrt skills/goreleaser-packaging-spec-wails3 skills/renovate-config-spec skills/github-ci-templates-action-use
+        skills/workflow-cache-spec
       SKILLHUB_HOST: https://api.skillhub.cn
       # 登录态写进工作区，跨 stage 复用；不能用数据卷盖 /root/.skillhub，会遮住镜像里的 CLI 本体
       SKILLHUB_CONFIG_PATH: /workspace/.ci-cli/skillhub.json
@@ -230,6 +231,7 @@
         skills/goreleaser-packaging-spec-linux-only-cli skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch
         skills/goreleaser-packaging-spec-linux-all-arch-cli skills/goreleaser-packaging-spec-linux-all-arch-with-ipk skills/goreleaser-packaging-spec-non-linux
         skills/goreleaser-packaging-spec-openwrt skills/goreleaser-packaging-spec-wails3 skills/renovate-config-spec skills/github-ci-templates-action-use
+        skills/workflow-cache-spec
       CLAWHUB_DISABLE_TELEMETRY: '1'
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
@@ -339,6 +341,7 @@
         skills/goreleaser-packaging-spec-linux-only-cli skills/goreleaser-packaging-spec-linux-only-with-fpk skills/goreleaser-packaging-spec-linux-all-arch
         skills/goreleaser-packaging-spec-linux-all-arch-cli skills/goreleaser-packaging-spec-linux-all-arch-with-ipk skills/goreleaser-packaging-spec-non-linux
         skills/goreleaser-packaging-spec-openwrt skills/goreleaser-packaging-spec-wails3 skills/renovate-config-spec skills/github-ci-templates-action-use
+        skills/workflow-cache-spec
       SKILLS_TABLE: .cnb-skills.tsv
       # 登录态写进工作区，跨 stage 复用
       SECURE_SKILLS_CONFIG_PATH: /workspace/.ci-cli/secure-skills.json

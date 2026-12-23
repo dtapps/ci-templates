@@ -20,3 +20,4 @@
 | [Wails3 + GoReleaser 打包规范](goreleaser-packaging-spec-wails3/SKILL.md)                                       | 面向 Wails v3 + Wake 桌面应用：Wake 构建并发布安装包，GoReleaser 复制安装包、把升级器载荷打成 tar.gz / zip 并生成 `SHA256SUMS`。         |
 | [Renovate 配置规范](renovate-config-spec/SKILL.md)                                                              | 面向 `.github/renovate.json5`：按运行方式决定 Merge Confidence 徽章策略，固定面板文案与标签，按技术栈选择 manager 与 packageRules。      |
 | [GitHub CI 模板脚本 Action 使用](github-ci-templates-action-use/SKILL.md)                                       | 在 GitHub Actions 中使用 `dtapps/ci-templates` Action 复制 CI 模板脚本，按 `with` 分组选择，版本由 `uses` 的 ref 固定。                  |
+| [工作流缓存规范](workflow-cache-spec/SKILL.md)                                                                  | 按工具选择缓存项，缓存目录由工具自身给出，`key` 以系统开头并含锁文件 hash；覆盖 Go、pnpm、npm、golangci-lint 及其它生态。                |
