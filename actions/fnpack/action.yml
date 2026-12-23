@@ -1,0 +1,47 @@
+name: 'fnpack'
+description: '安装飞牛 fnOS 应用打包工具 fnpack（setup）'
+author: 'dtapps'
+
+inputs:
+  mode:
+    description: '运行模式，目前仅支持 setup'
+    required: false
+    default: 'setup'
+  version:
+    description: 'fnpack 版本，默认 1.3.4（官方仅提供该版本的下载包）'
+    required: false
+    default: '1.3.4'
+
+outputs:
+  version:
+    description: 'fnpack 版本'
+    value: ${{ steps.fnpack.outputs.version }}
+  path:
+    description: 'fnpack 可执行文件路径'
+    value: ${{ steps.fnpack.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: 校验运行模式
+      shell: sh
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          setup) ;;
+          *)
+            echo "::error::不支持的 mode: $MODE（目前仅支持 setup）"
+            exit 2
+            ;;
+        esac
+        echo "使用模式: $MODE"
+
+    - name: 安装 fnpack
+      id: fnpack
+      shell: sh
+      env:
+        VERSION: ${{ inputs.version }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: sh "$GITHUB_ACTION_PATH/scripts/install-fnpack.sh"

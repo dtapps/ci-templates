@@ -117,6 +117,8 @@ MARKDOWN_EXCLUDES=(
 SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_GLOB="*.sh"
 SHELL_TARGETS=(
+  "actions/fnpack/scripts/"
+  "actions/wails3/scripts/"
   "scripts/"
   "skills/goreleaser-packaging-spec/scripts/"
   "skills/goreleaser-packaging-spec-all-arch/scripts/"

@@ -27,6 +27,34 @@ inputs:
     description: '是否启用 Wails3 Wake 缓存（工作区 + 产物）'
     required: false
     default: 'true'
+  key-prefix:
+    description: '缓存 key 前缀，留空时使用 runner.os 与 runner.arch 组合'
+    required: false
+    default: ''
+  go-mod-files:
+    description: 'Go 缓存判定文件，留空时使用 **/go.mod'
+    required: false
+    default: ''
+  go-sum-files:
+    description: 'Go / golangci-lint / Wails3 Wake 缓存指纹文件，留空时使用 **/go.sum'
+    required: false
+    default: ''
+  pnpm-lock-files:
+    description: 'pnpm / Wails3 Wake 缓存指纹文件，留空时使用 **/pnpm-lock.yaml'
+    required: false
+    default: ''
+  npm-lock-files:
+    description: 'npm 缓存指纹文件，留空时使用 **/package-lock.json'
+    required: false
+    default: ''
+  pip-files:
+    description: 'pip 缓存指纹文件，留空时使用 **/requirements*.txt'
+    required: false
+    default: ''
+  wails-files:
+    description: 'Wails3 Wake 缓存指纹文件，留空时使用 **/wails.yaml'
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -35,14 +63,23 @@ runs:
     - name: 计算缓存指纹
       shell: bash
       env:
-        GO_MOD_HASH: ${{ hashFiles('**/go.mod') }}
-        GO_SUM_HASH: ${{ hashFiles('**/go.sum') }}
-        PNPM_LOCK_HASH: ${{ hashFiles('**/pnpm-lock.yaml') }}
-        NPM_LOCK_HASH: ${{ hashFiles('**/package-lock.json') }}
-        PIP_LOCK_HASH: ${{ hashFiles('**/requirements*.txt') }}
-        WAKE_HASH: ${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml') }}
+        DEFAULT_KEY_PREFIX: ${{ format('{0}-{1}', runner.os, runner.arch) }}
+        CUSTOM_KEY_PREFIX: ${{ inputs.key-prefix }}
+        GO_MOD_HASH: ${{ hashFiles(inputs.go-mod-files || '**/go.mod') }}
+        GO_SUM_HASH: ${{ hashFiles(inputs.go-sum-files || '**/go.sum') }}
+        PNPM_LOCK_HASH: ${{ hashFiles(inputs.pnpm-lock-files || '**/pnpm-lock.yaml') }}
+        NPM_LOCK_HASH: ${{ hashFiles(inputs.npm-lock-files || '**/package-lock.json') }}
+        PIP_LOCK_HASH: ${{ hashFiles(inputs.pip-files || '**/requirements*.txt') }}
+        WAKE_HASH: ${{ hashFiles(inputs.wails-files || '**/wails.yaml', inputs.go-sum-files || '**/go.sum', inputs.pnpm-lock-files
+          || '**/pnpm-lock.yaml') }}
       run: |
+        # 前缀留空时回退到系统 + 架构，去掉首尾多余的 - 交给后续步骤统一拼接
+        key_prefix="${CUSTOM_KEY_PREFIX:-$DEFAULT_KEY_PREFIX}"
+        key_prefix="${key_prefix#-}"
+        key_prefix="${key_prefix%-}"
+        echo "获取到缓存 key 前缀: $key_prefix"
         {
+          echo "KEY_PREFIX=$key_prefix"
           echo "GO_MOD_HASH=$GO_MOD_HASH"
           echo "GO_SUM_HASH=$GO_SUM_HASH"
           echo "PNPM_LOCK_HASH=$PNPM_LOCK_HASH"
@@ -70,27 +107,27 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.GO_PATH_DIR }}/pkg/mod
-        key: ${{ runner.os }}-${{ runner.arch }}-go-mod-${{ env.GO_SUM_HASH }}
+        key: ${{ env.KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-go-mod-
+          ${{ env.KEY_PREFIX }}-go-mod-
 
     - name: 缓存 Go build 缓存
       if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.GO_BUILD_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-go-build-${{ env.GO_SUM_HASH }}
+        key: ${{ env.KEY_PREFIX }}-go-build-${{ env.GO_SUM_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-go-build-
+          ${{ env.KEY_PREFIX }}-go-build-
 
     - name: 缓存 golangci-lint 分析缓存
       if: inputs.golangci-lint == 'true' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ format('{0}/.cache/golangci-lint', env.HOME) }}
-        key: ${{ runner.os }}-${{ runner.arch }}-golangci-lint-${{ env.GO_SUM_HASH }}
+        key: ${{ env.KEY_PREFIX }}-golangci-lint-${{ env.GO_SUM_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-golangci-lint-
+          ${{ env.KEY_PREFIX }}-golangci-lint-
 
     - name: 获取 pnpm store 目录
       if: inputs.pnpm == 'true' && env.PNPM_LOCK_HASH != ''
@@ -113,9 +150,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.PNPM_STORE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ env.PNPM_LOCK_HASH }}
+        key: ${{ env.KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-pnpm-
+          ${{ env.KEY_PREFIX }}-pnpm-
 
     - name: 获取 npm 缓存目录
       if: inputs.npm == 'true' && env.NPM_LOCK_HASH != ''
@@ -130,9 +167,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.NPM_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-npm-${{ env.NPM_LOCK_HASH }}
+        key: ${{ env.KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-npm-
+          ${{ env.KEY_PREFIX }}-npm-
 
     - name: 获取 Python pip 缓存目录
       if: inputs.pip == 'true' && env.PIP_LOCK_HASH != ''
@@ -147,9 +184,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.PIP_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ env.PIP_LOCK_HASH }}
+        key: ${{ env.KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-pip-
+          ${{ env.KEY_PREFIX }}-pip-
 
     - name: 获取 Wails3 Wake 缓存目录
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != ''
@@ -184,15 +221,15 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.WAILS3_WAKE_PROJECT_CACHE }}
-        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-${{ env.WAKE_HASH }}
+        key: ${{ env.KEY_PREFIX }}-wails3-wake-project-${{ env.WAKE_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-
+          ${{ env.KEY_PREFIX }}-wails3-wake-project-
 
     - name: 缓存 Wails3 Wake 产物缓存
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != '' && env.WAKE_CLI_OK == 'true'
       uses: actions/cache@v6
       with:
         path: ${{ env.WAILS3_WAKE_SYSTEM_CACHE }}/artifacts
-        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}
+        key: ${{ env.KEY_PREFIX }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-
+          ${{ env.KEY_PREFIX }}-wails3-wake-artifacts-

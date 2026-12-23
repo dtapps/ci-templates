@@ -35,8 +35,8 @@
 - 使用 `npm config get cache` 获取 npm 缓存目录。
 - 使用 `pip cache dir` 获取 Python pip 缓存目录。
 - 使用 `go tool wails3-wake-cli cache` 获取 Wake 缓存目录，优先 `go tool`，不可用时回退 PATH 中的 `wails3-wake-cli`；两条路都不可用或获取失败时跳过 Wake 缓存，不报错。
-- 使用 `hashFiles()` 生成依赖文件指纹。
-- 使用 `runner.os` + `runner.arch` 区分操作系统与架构缓存。
+- 在首个步骤「计算缓存指纹」中用 `hashFiles()` 一次性生成各段指纹并写入 `GITHUB_ENV`，后续步骤（含 post 阶段）只读环境变量。
+- 默认使用 `runner.os` + `runner.arch` 作为 Key 前缀区分操作系统与架构缓存，可通过 `key-prefix` 输入整体覆盖。
 - 使用 `restore-keys` 实现依赖变更后的部分缓存恢复。
 
 ## 4. 输入参数
@@ -52,75 +52,42 @@
 
 所有缓存默认启用，可以根据项目需求单独关闭。pnpm 与 npm 对应互斥的包管理器，按项目实际使用的那个启用即可。
 
+### 自定义 Key 前缀与指纹文件
+
+以下输入全部可选，留空即保持默认行为，不需要写。
+
+| 参数            | 默认值（留空时）                      | 说明                                      |
+|-----------------|---------------------------------------|-------------------------------------------|
+| key-prefix      | `${{ runner.os }}-${{ runner.arch }}` | 缓存 Key 前缀，首尾多余的 `-` 会被去掉    |
+| go-mod-files    | `**/go.mod`                           | Go 缓存判定文件                           |
+| go-sum-files    | `**/go.sum`                           | Go / golangci-lint / Wails3 Wake 指纹文件 |
+| pnpm-lock-files | `**/pnpm-lock.yaml`                   | pnpm / Wails3 Wake 指纹文件               |
+| npm-lock-files  | `**/package-lock.json`                | npm 指纹文件                              |
+| pip-files       | `**/requirements*.txt`                | pip 指纹文件                              |
+| wails-files     | `**/wails.yaml`                       | Wails3 Wake 指纹文件                      |
+
+单个输入可写多个模式（用逗号分隔），例如 `go-sum-files: '**/go.sum, **/tools/go.sum'`。
+
 ## 5. 缓存 Key 设计
 
-所有 Key 统一使用 `${{ runner.os }}-${{ runner.arch }}` 前缀。`runner.arch` 是 runner 内置上下文（X64 / ARM64），单 Job 没有 matrix 也能获取；架构前缀避免不同架构复用不合适的构建产物与分析缓存（覆盖 Wake Artifacts 的架构隔离要求，并统一应用到全部缓存）。
+Key 前缀默认为 `${{ runner.os }}-${{ runner.arch }}`。`runner.arch` 是 runner 内置上下文（X64 / ARM64），单 Job 没有 matrix 也能获取；架构前缀避免不同架构复用不合适的构建产物与分析缓存。前缀可用 `key-prefix` 输入整体覆盖，首尾多余的 `-` 会被去掉后统一拼接。
 
-每个缓存段除了输入开关，还要求仓库里存在对应生态的依赖清单文件，缺失时该段自动跳过（不视为错误）：Go / golangci-lint 看 `go.mod` / `go.sum`，pnpm 看 `**/pnpm-lock.yaml`，npm 看 `**/package-lock.json`，pip 看 `**/requirements*.txt`，Wails3 看 `**/wails.yaml`。锁文件路径一律用 `**/` 通配，不写死子目录。
+前缀与指纹都在首个步骤「计算缓存指纹」中求值一次，结果分别写入 `GITHUB_ENV` 的 `KEY_PREFIX` 与 `*_HASH`，后续步骤（含 post 阶段）只读环境变量。原因：post 阶段 workspace 已被清理，此时再求值 `hashFiles()` 会直接报 `Fail to hash files under directory`。
 
-### Go Modules
+每个缓存段除了输入开关，还要求对应指纹文件命中，未命中时该段指纹为空，缓存步骤自动跳过（不视为错误）。指纹文件默认值与可覆盖输入见第 4 章。
 
-```
-key: ${{ runner.os }}-${{ runner.arch }}-go-mod-${{ hashFiles('**/go.sum') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-go-mod-
-```
+| 缓存                  | Key 模板                                                           | restore-keys                                   |
+|-----------------------|--------------------------------------------------------------------|------------------------------------------------|
+| Go Modules            | `${{ env.KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}`              | `${{ env.KEY_PREFIX }}-go-mod-`                |
+| Go Build              | `${{ env.KEY_PREFIX }}-go-build-${{ env.GO_SUM_HASH }}`            | `${{ env.KEY_PREFIX }}-go-build-`              |
+| golangci-lint         | `${{ env.KEY_PREFIX }}-golangci-lint-${{ env.GO_SUM_HASH }}`       | `${{ env.KEY_PREFIX }}-golangci-lint-`         |
+| pnpm                  | `${{ env.KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}`             | `${{ env.KEY_PREFIX }}-pnpm-`                  |
+| npm                   | `${{ env.KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}`               | `${{ env.KEY_PREFIX }}-npm-`                   |
+| Python pip            | `${{ env.KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}`               | `${{ env.KEY_PREFIX }}-pip-`                   |
+| Wails3 Wake Project   | `${{ env.KEY_PREFIX }}-wails3-wake-project-${{ env.WAKE_HASH }}`   | `${{ env.KEY_PREFIX }}-wails3-wake-project-`   |
+| Wails3 Wake Artifacts | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}` | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-` |
 
-### Go Build
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-go-build-${{ hashFiles('**/go.sum') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-go-build-
-```
-
-### golangci-lint
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-golangci-lint-${{ hashFiles('**/go.sum') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-golangci-lint-
-```
-
-### pnpm
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-pnpm-
-```
-
-### npm
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-npm-${{ hashFiles('**/package-lock.json') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-npm-
-```
-
-### Python pip
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ hashFiles('**/requirements*.txt') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-pip-
-```
-
-### Wails3 Wake Project
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-
-```
-
-### Wails3 Wake Artifacts
-
-```
-key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml') }}
-restore-keys: |
-  ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-
-```
+Wails3 Wake 的指纹由 `wails.yaml`、`go.sum`、`pnpm-lock.yaml` 组合而成，其中后两者复用 `go-sum-files` / `pnpm-lock-files` 的自定义值，保证与其它缓存段口径一致。
 
 ## 6. 使用方式
 
@@ -158,6 +125,19 @@ restore-keys: |
     golangci-lint: ${{ steps.dedup.outputs.skip != 'true' }}
 ```
 
+### 自定义 Key 前缀与指纹文件
+
+```yaml
+- name: Cache dependencies
+  uses: dtapps/ci-templates/actions/cache@main
+  with:
+    key-prefix: app-linux-x64
+    go-sum-files: '**/go.sum, **/tools/go.sum'
+    npm-lock-files: '**/package-lock.json'
+```
+
+不写的输入全部按默认值处理，不需要显式声明。
+
 ## 7. 执行顺序与依赖
 
 缓存 Action 应当在依赖安装、代码检查和构建之前执行。
@@ -183,6 +163,7 @@ restore-keys: |
 6. 不缓存密钥、Token、账号凭据等敏感信息。
 7. 不重复缓存同一个目录。
 8. 保留官方缓存自动保存机制，不额外实现上传和下载逻辑；`actions/cache` 在 Job 成功结束时自动保存新缓存，不需要额外的保存步骤。
+9. 指纹与 Key 前缀统一在主阶段计算一次，`key` / `restore-keys` 只引用环境变量，不在 post 阶段重新求值 `hashFiles()`。
 
 ## 9. 后续扩展
 
@@ -207,6 +188,28 @@ uses: dtapps/ci-templates/actions/cache@main
 ```
 
 所有子目录 Action 共用仓库 Git Tag，不单独发布版本。
+
+## 11. 交给 AI 落地（可直接复制）
+
+本文件：https://raw.githubusercontent.com/dtapps/ci-templates/main/actions/cache/README.md
+
+Action 定义：https://raw.githubusercontent.com/dtapps/ci-templates/main/actions/cache/action.yml
+
+```text
+在当前仓库的 GitHub Actions 工作流中接入 ci-templates 的缓存 Action。
+
+必读文件：
+- https://raw.githubusercontent.com/dtapps/ci-templates/main/actions/cache/README.md（输入参数、缓存 Key 设计、前置条件）
+- https://raw.githubusercontent.com/dtapps/ci-templates/main/actions/cache/action.yml（Action 定义，含默认值）
+
+执行要求：
+1. 缓存步骤放在安装依赖、代码检查、构建之前。
+2. uses 固定为 dtapps/ci-templates/actions/cache@<ref>，ref 写当前仓库实际锁定的 ci-templates 版本 Tag，禁止写 @main。
+3. 只开启项目真实用到的缓存类型，其余显式设为 'false'：go / golangci-lint / pnpm / npm / pip / wails3-wake。
+4. 需要自定义 Key 前缀或指纹文件时使用 key-prefix / go-mod-files / go-sum-files / pnpm-lock-files / npm-lock-files / pip-files / wails-files；不写则保持默认。
+5. 不要额外添加 checkout、setup-go、安装依赖等本 Action 不负责的步骤。
+6. 落地后说明：仓库实际存在哪些依赖清单文件，哪些缓存类型会被自动跳过。
+```
 
 ---
 

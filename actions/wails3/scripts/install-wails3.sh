@@ -1,0 +1,27 @@
+#!/bin/sh
+# 安装 wails3 CLI：官方 Release 不带二进制资产，统一源码编译
+set -eu
+. "$(dirname "$0")/common.sh"
+
+version="${VERSION:-}"
+bin_dir="$(go_bin_dir)"
+exe="$(exe_suffix)"
+target="${version:-latest}"
+
+echo "开始安装 wails3 CLI（go install）: $target"
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$target"
+
+export_path "$bin_dir"
+
+path="$bin_dir/wails3$exe"
+if [ ! -x "$path" ]; then
+  echo "::error::wails3 安装失败，未找到可执行文件: $path"
+  exit 1
+fi
+
+raw="$("$path" version 2>/dev/null || "$path" -version 2>/dev/null || true)"
+resolved="$(printf '%s' "$raw" | head -n 1)"
+echo "获取到 wails3 路径: $path"
+echo "获取到 wails3 版本: ${resolved:-未知}"
+write_output path "$path"
+write_output version "${resolved:-unknown}"

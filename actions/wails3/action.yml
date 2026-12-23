@@ -1,0 +1,85 @@
+name: 'Wails3'
+description: '安装 Wails v3 CLI（wails3），按需一并安装 Wails3 Wake 专用工具 wails3-wake-cli'
+author: 'dtapps'
+
+inputs:
+  mode:
+    description: '运行模式，目前仅支持 setup'
+    required: false
+    default: 'setup'
+  version:
+    description: 'wails3 版本，默认 latest'
+    required: false
+    default: 'latest'
+  wake:
+    description: '是否导出 WAILS_EXP_USE_WAKE=1（Wake 构建必需）'
+    required: false
+    default: 'false'
+  wake-cli-install-mode:
+    description: 'wails3-wake-cli 安装方式：binary（下载官方预编译包，默认）/ go-install（源码编译）/ none（不安装）'
+    required: false
+    default: 'binary'
+  wake-cli-version:
+    description: 'wails3-wake-cli 版本，默认 latest'
+    required: false
+    default: 'latest'
+
+outputs:
+  version:
+    description: 'wails3 实际版本'
+    value: ${{ steps.wails3.outputs.version }}
+  path:
+    description: 'wails3 可执行文件路径'
+    value: ${{ steps.wails3.outputs.path }}
+  wake-cli-version:
+    description: 'wails3-wake-cli 实际安装版本，未安装时为空'
+    value: ${{ steps.wake-cli.outputs.version }}
+  wake-cli:
+    description: 'wails3-wake-cli 可执行文件路径，未安装时为空'
+    value: ${{ steps.wake-cli.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: 校验运行模式
+      shell: sh
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          setup) ;;
+          *)
+            echo "::error::不支持的 mode: $MODE（目前仅支持 setup）"
+            exit 2
+            ;;
+        esac
+        echo "使用模式: $MODE"
+
+    - name: 安装 wails3
+      id: wails3
+      shell: sh
+      env:
+        VERSION: ${{ inputs.version }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: sh "$GITHUB_ACTION_PATH/scripts/install-wails3.sh"
+
+    - name: 导出 Wake 环境变量
+      if: inputs.wake == 'true'
+      shell: sh
+      run: |
+        if [ -n "${GITHUB_ENV:-}" ]; then
+          echo "WAILS_EXP_USE_WAKE=1" >>"$GITHUB_ENV"
+        fi
+        echo "已导出 WAILS_EXP_USE_WAKE=1"
+
+    - name: 安装 wails3-wake-cli
+      id: wake-cli
+      if: inputs.wake-cli-install-mode != 'none'
+      shell: sh
+      env:
+        INSTALL_MODE: ${{ inputs.wake-cli-install-mode }}
+        VERSION: ${{ inputs.wake-cli-version }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: sh "$GITHUB_ACTION_PATH/scripts/install-wake-cli.sh"
