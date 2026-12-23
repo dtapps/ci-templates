@@ -121,6 +121,8 @@ SHELL_TARGETS=(
   "actions/fyne/scripts/"
   "actions/gio/scripts/"
   "actions/mygo/scripts/"
+  "actions/nsgo/scripts/"
+  "actions/viva/scripts/"
   "actions/wails/scripts/"
   "actions/wails3/scripts/"
   "scripts/"

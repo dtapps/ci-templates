@@ -1,0 +1,52 @@
+name: 'NSGo'
+description: '安装 NSGo CLI（setup）'
+author: 'dtapps'
+
+inputs:
+  mode:
+    description: '运行模式，目前仅支持 setup'
+    required: false
+    default: 'setup'
+  version:
+    description: 'nsgo 版本，默认 latest'
+    required: false
+    default: 'latest'
+  install-mode:
+    description: '安装方式：binary（下载官方 Release 二进制，默认，失败回退 go install）/ go-install（源码编译）'
+    required: false
+    default: 'binary'
+
+outputs:
+  version:
+    description: 'nsgo 实际版本'
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: 'nsgo 可执行文件路径'
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: 校验运行模式
+      shell: sh
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          setup) ;;
+          *)
+            echo "::error::不支持的 mode: $MODE（目前仅支持 setup）"
+            exit 2
+            ;;
+        esac
+        echo "使用模式: $MODE"
+
+    - name: 安装 nsgo
+      id: install
+      shell: sh
+      env:
+        INSTALL_MODE: ${{ inputs.install-mode }}
+        VERSION: ${{ inputs.version }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: sh "$GITHUB_ACTION_PATH/scripts/install.sh"
