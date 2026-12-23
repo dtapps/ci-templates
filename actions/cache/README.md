@@ -170,7 +170,7 @@ restore-keys: |
 - golangci-lint 已经安装（启用其缓存时）。
 - Wails3 Wake CLI 已经安装，并且项目支持 `go tool wails3-wake-cli`（启用 Wake 缓存时）。Wake 缓存依赖 Go（CLI 判定与 `go.sum` 指纹都用到 Go），需同时启用 `go` 输入。Action 优先使用 `go tool wails3-wake-cli`，失败时回退 PATH 中的 `wails3-wake-cli`；两者都不可用或获取失败时跳过整个 Wails3 Wake 缓存（工作区 + 产物两条缓存步骤都不执行），并输出 `::warning::` 注解提示跳过原因，其它缓存段（Go / golangci-lint / pnpm / npm / pip）不受影响。`wails.yaml` 需位于工作区根（`cache project` 从执行目录向上查找）。
 
-缓存目录获取失败时应让 Action 失败，避免静默跳过配置错误：取目录步骤使用 `bash -eo pipefail`，`go env`、`pnpm config`、`npm config`、`pip cache` 任一命令出错即中断 Action。唯一例外是 Wails3 Wake：`go tool wails3-wake-cli` 与 PATH 中的 `wails3-wake-cli` 都不可用或获取失败时，跳过整个 Wails3 Wake 缓存（工作区 + 产物）而不中断，并通过 `::warning::` 注解打印跳过原因，其它缓存段不受影响。
+缓存目录获取失败时应让 Action 失败，避免静默跳过配置错误：取目录步骤声明 `shell: bash`（GitHub 以 `bash --noprofile --norc -eo pipefail` 执行，`-e` 与 `pipefail` 自带，无需显式指定），且取目录用赋值形式 `dir="$(cmd)"` 让命令退出码传递到步骤——`go env`、`pnpm config`、`npm config`、`pip cache` 任一命令出错即中断 Action。唯一例外是 Wails3 Wake：`go tool wails3-wake-cli` 与 PATH 中的 `wails3-wake-cli` 都不可用或获取失败时，跳过整个 Wails3 Wake 缓存（工作区 + 产物）而不中断，并通过 `::warning::` 注解打印跳过原因，其它缓存段不受影响。
 
 ## 8. 缓存管理原则
 

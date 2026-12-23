@@ -8,19 +8,19 @@ displayName: 工作流缓存规范
 
 version: '1.0.0'
 
-summary: 定义 GitHub Actions 与 CNB 流水线的依赖缓存写法，覆盖 Go module / Go build / pnpm store / npm / golangci-lint / Wails3 Wake（`.wails` + 用户级 artifacts）及其它生态。
+summary: 定义 GitHub Actions 与 CNB 流水线的依赖缓存写法，覆盖 Go module / Go build / pnpm store / npm / golangci-lint / Wails3 Wake（`.wails` + 用户级 artifacts）及其它生态。GitHub 侧推荐优先使用组合 Action dtapps/ci-templates/actions/cache。
 
 license: MIT
 
-description: "定义 GitHub Actions 与 CNB 流水线的依赖缓存契约：按项目实际用到的工具选择缓存项，缓存目录必须由工具自身给出；GitHub 用 key 与 restore-keys 按 OS / 架构 / 锁文件 hash 组织，CNB 用 docker.volumes 的卷路径表达同样的意图。覆盖 Go module、Go build 缓存、pnpm store、npm、golangci-lint 分析缓存、Wails3 Wake 与其它生态（yarn / bun / pip / uv / cargo / gradle / maven / playwright 等）。"
+description: "定义 GitHub Actions 与 CNB 流水线的依赖缓存契约：按项目实际用到的工具选择缓存项，缓存目录必须由工具自身给出；GitHub 用 key 与 restore-keys 按 OS / 架构 / 锁文件 hash 组织，CNB 用 docker.volumes 的卷路径表达同样的意图。覆盖 Go module、Go build 缓存、pnpm store、npm、golangci-lint 分析缓存、Wails3 Wake 与其它生态（yarn / bun / pip / uv / cargo / gradle / maven / playwright 等）。GitHub 侧推荐优先使用组合 Action dtapps/ci-templates/actions/cache，手写实现仅作兜底。"
 
 display_name: "工作流缓存规范"
 
 display_name_en: "Workflow Cache Spec"
 
-description_zh: "定义 GitHub Actions 与 CNB 流水线的缓存写法：按工具选缓存项、目录由工具自身给出、key 以系统+架构开头并按锁文件 hash 变化。"
+description_zh: "定义 GitHub Actions 与 CNB 流水线的缓存写法：按工具选缓存项、目录由工具自身给出、key 以系统+架构开头并按锁文件 hash 变化。GitHub 侧推荐优先使用 dtapps/ci-templates/actions/cache。"
 
-description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick caches by tool, resolve paths from the tool itself, and key on OS and arch plus lockfile hash."
+description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick caches by tool, resolve paths from the tool itself, and key on OS and arch plus lockfile hash. Prefer the composite action dtapps/ci-templates/actions/cache on GitHub."
 
 ---
 
@@ -29,6 +29,8 @@ description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick 
 > 适用范围：GitHub Actions（`actions/cache`）与 CNB 流水线的**依赖缓存**。只缓存「下载成本高、可重建、非敏感」的目录，不缓存构建产物（唯一例外是 Wails3 Wake 的 `.wails`，见 3.8）。
 >
 > 本文档为配置实现的强制规格。任何 AI 在往 workflow 里加缓存前，必须先按「第 1 节」判定要不要加、加哪几段，再按「第 2 节」核对通用规则。
+>
+> GitHub 侧**推荐优先使用组合 Action** `dtapps/ci-templates/actions/cache`（实现见 `actions/cache/`；实现时 ref 写 dtapps/ci-templates 实际的最新版本号），手写片段仅作兜底与参考；CNB 侧没有对应 Action，按第 4 节的 `docker.volumes` 落地。
 
 ## 模板标识
 
@@ -85,7 +87,16 @@ Go 相关的缓存边界（容易多配或少配）：
 
 ## 第 3 节：GitHub Actions 实现
 
-`actions/cache` 主版本跟随仓库现有 workflow；新仓库用 `@v6`。**本 SKILL 不放实现代码**，可复制的 steps 都在 `references/` 下的 yml 文件里，落地时替换 `<...>` 占位符与 `frontend/` 这类项目路径。
+**推荐优先使用组合 Action** `dtapps/ci-templates/actions/cache@<ref>`（`@<ref>` 是动态占位，与「模板标识」的 `{{version}}` 同一规则：**实现时**把 dtapps/ci-templates 仓库实际的最新版本号 Git Tag 填入，既不得在规范里写死某个版本号，也不得把 `@<ref>` 字样留在最终 workflow 里）：一个步骤按输入开关（`go` / `golangci-lint` / `pnpm` / `npm` / `pip` / `wails3-wake`，默认全开）覆盖本节全部缓存段，目录取值、key 前缀、文件判定与失败跳过（`::warning::` 提示）都由 Action 统一实现，项目 workflow 不必手写缓存步骤：
+
+```yaml
+- name: Cache dependencies
+  uses: dtapps/ci-templates/actions/cache@<ref> # 实现时替换为 ci-templates 实际的最新版本号（Git Tag）
+  with:
+    pnpm: 'false' # 项目用不到的段显式关掉
+```
+
+实现细节与输入说明见 `actions/cache/README.md`。只有 Action 覆盖不了的场景（步骤级自定义 key、dedup 跳过条件等）才手写落地：`actions/cache` 主版本跟随仓库现有 workflow，新仓库用 `@v6`。**手写实现的本 SKILL 不放实现代码**，可复制的 steps 都在 `references/` 下的 yml 文件里，落地时替换 `<...>` 占位符与 `frontend/` 这类项目路径。
 
 ### 3.1 Go module 与 Go build 缓存
 
@@ -239,6 +250,8 @@ CNB 侧要守的规则：
 - 卷保留在构建节点上、按仓库隔离，不会像 GitHub 缓存那样按 key 或时间过期，体积要自己控制。
 
 ## 第 5 节：校验清单（写完逐条核对）
+
+> GitHub 侧使用组合 Action 时，第 2～11 条由 Action 统一保证，只需核对第 1 条；CNB 侧与手写实现仍逐条核对。
 
 1. 只保留了项目真实用到的缓存项：没有 Go 就没有 3.1，没有 pnpm 就没有 3.2，没有 npm 就没有 3.3，没有 golangci-lint 就没有 3.4，不是 Wails3 Wake 就没有 3.8；其它生态按 3.7 从 `references/github-extra-caches.yml` 取，不自己发明路径。
 2. `GO_PATH_DIR` / `PNPM_STORE_DIR` / `NPM_CACHE_DIR` 与 Wails3 两处都有「获取 xxx 路径」步骤，且排在对应缓存步骤之前。
