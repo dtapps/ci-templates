@@ -118,6 +118,10 @@ SHFMT_ARGS=(-w -i 2 -ci -bn -s -ln bash)
 SHELL_GLOB="*.sh"
 SHELL_TARGETS=(
   "actions/fnpack/scripts/"
+  "actions/fyne/scripts/"
+  "actions/gio/scripts/"
+  "actions/mygo/scripts/"
+  "actions/wails/scripts/"
   "actions/wails3/scripts/"
   "scripts/"
   "skills/goreleaser-packaging-spec/scripts/"
