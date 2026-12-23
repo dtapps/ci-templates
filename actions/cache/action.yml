@@ -31,9 +31,29 @@ inputs:
 runs:
   using: composite
   steps:
+    # post 阶段会重新求值 key / if，此时 workspace 已被清理，hashFiles 会失败；这里在主阶段一次性算好写进环境变量
+    - name: 计算缓存指纹
+      shell: bash
+      env:
+        GO_MOD_HASH: ${{ hashFiles('**/go.mod') }}
+        GO_SUM_HASH: ${{ hashFiles('**/go.sum') }}
+        PNPM_LOCK_HASH: ${{ hashFiles('**/pnpm-lock.yaml') }}
+        NPM_LOCK_HASH: ${{ hashFiles('**/package-lock.json') }}
+        PIP_LOCK_HASH: ${{ hashFiles('**/requirements*.txt') }}
+        WAKE_HASH: ${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml') }}
+      run: |
+        {
+          echo "GO_MOD_HASH=$GO_MOD_HASH"
+          echo "GO_SUM_HASH=$GO_SUM_HASH"
+          echo "PNPM_LOCK_HASH=$PNPM_LOCK_HASH"
+          echo "NPM_LOCK_HASH=$NPM_LOCK_HASH"
+          echo "PIP_LOCK_HASH=$PIP_LOCK_HASH"
+          echo "WAKE_HASH=$WAKE_HASH"
+        } >> "$GITHUB_ENV"
+
     # Go 缓存目录必须由 go env 给出；取目录失败时让 Action 失败，避免静默跳过配置错误
     - name: 获取 Go 缓存目录
-      if: inputs.go == 'true' && hashFiles('**/go.mod') != ''
+      if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       shell: bash
       run: |
         go_path="$(go env GOPATH)"
@@ -46,34 +66,34 @@ runs:
         } >> "$GITHUB_ENV"
 
     - name: 缓存 Go module 目录
-      if: inputs.go == 'true' && hashFiles('**/go.mod') != ''
+      if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.GO_PATH_DIR }}/pkg/mod
-        key: ${{ runner.os }}-${{ runner.arch }}-go-mod-${{ hashFiles('**/go.sum') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-go-mod-${{ env.GO_SUM_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-go-mod-
 
     - name: 缓存 Go build 缓存
-      if: inputs.go == 'true' && hashFiles('**/go.mod') != ''
+      if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.GO_BUILD_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-go-build-${{ hashFiles('**/go.sum') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-go-build-${{ env.GO_SUM_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-go-build-
 
     - name: 缓存 golangci-lint 分析缓存
-      if: inputs.golangci-lint == 'true' && hashFiles('**/go.sum') != ''
+      if: inputs.golangci-lint == 'true' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ format('{0}/.cache/golangci-lint', env.HOME) }}
-        key: ${{ runner.os }}-${{ runner.arch }}-golangci-lint-${{ hashFiles('**/go.sum') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-golangci-lint-${{ env.GO_SUM_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-golangci-lint-
 
     - name: 获取 pnpm store 目录
-      if: inputs.pnpm == 'true' && hashFiles('**/pnpm-lock.yaml') != ''
+      if: inputs.pnpm == 'true' && env.PNPM_LOCK_HASH != ''
       shell: bash
       run: |
         dir="$(pnpm config get store-dir)"
@@ -89,16 +109,16 @@ runs:
         echo "PNPM_STORE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 pnpm store 目录
-      if: inputs.pnpm == 'true' && hashFiles('**/pnpm-lock.yaml') != ''
+      if: inputs.pnpm == 'true' && env.PNPM_LOCK_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.PNPM_STORE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ env.PNPM_LOCK_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-pnpm-
 
     - name: 获取 npm 缓存目录
-      if: inputs.npm == 'true' && hashFiles('**/package-lock.json') != ''
+      if: inputs.npm == 'true' && env.NPM_LOCK_HASH != ''
       shell: bash
       run: |
         dir="$(npm config get cache)"
@@ -106,16 +126,16 @@ runs:
         echo "NPM_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 npm 缓存目录
-      if: inputs.npm == 'true' && hashFiles('**/package-lock.json') != ''
+      if: inputs.npm == 'true' && env.NPM_LOCK_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.NPM_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-npm-${{ hashFiles('**/package-lock.json') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-npm-${{ env.NPM_LOCK_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-npm-
 
     - name: 获取 Python pip 缓存目录
-      if: inputs.pip == 'true' && hashFiles('**/requirements*.txt') != ''
+      if: inputs.pip == 'true' && env.PIP_LOCK_HASH != ''
       shell: bash
       run: |
         dir="$(pip cache dir)"
@@ -123,16 +143,16 @@ runs:
         echo "PIP_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 Python pip 缓存目录
-      if: inputs.pip == 'true' && hashFiles('**/requirements*.txt') != ''
+      if: inputs.pip == 'true' && env.PIP_LOCK_HASH != ''
       uses: actions/cache@v6
       with:
         path: ${{ env.PIP_CACHE_DIR }}
-        key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ hashFiles('**/requirements*.txt') }}
+        key: ${{ runner.os }}-${{ runner.arch }}-pip-${{ env.PIP_LOCK_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-pip-
 
     - name: 获取 Wails3 Wake 缓存目录
-      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && hashFiles('**/wails.yaml') != ''
+      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != ''
       shell: bash
       run: |
         # 先判定 CLI：直接执行 go tool wails3-wake-cli，没有就用 wails3-wake-cli
@@ -160,21 +180,19 @@ runs:
         echo "获取到 Wails3 Wake 产物缓存: $system_cache/artifacts"
 
     - name: 缓存 Wails3 Wake 工作区
-      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && hashFiles('**/wails.yaml') != '' && env.WAKE_CLI_OK == 'true'
+      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != '' && env.WAKE_CLI_OK == 'true'
       uses: actions/cache@v6
       with:
         path: ${{ env.WAILS3_WAKE_PROJECT_CACHE }}
-        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml')
-          }}
+        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-${{ env.WAKE_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-wails3-wake-project-
 
     - name: 缓存 Wails3 Wake 产物缓存
-      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && hashFiles('**/wails.yaml') != '' && env.WAKE_CLI_OK == 'true'
+      if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != '' && env.WAKE_CLI_OK == 'true'
       uses: actions/cache@v6
       with:
         path: ${{ env.WAILS3_WAKE_SYSTEM_CACHE }}/artifacts
-        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-${{ hashFiles('**/wails.yaml', '**/go.sum', '**/pnpm-lock.yaml')
-          }}
+        key: ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}
         restore-keys: |
           ${{ runner.os }}-${{ runner.arch }}-wails3-wake-artifacts-
