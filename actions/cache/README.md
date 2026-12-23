@@ -30,7 +30,8 @@
 - 使用 GitHub Composite Action。
 - 使用官方 `actions/cache@v6`。
 - 使用 `go env` 获取 Go 缓存目录（`GOPATH` 与 `GOCACHE`）。
-- 使用 `pnpm config get store-dir` 获取 pnpm 缓存目录。
+- 使用 `pnpm config get store-dir` 获取 pnpm 缓存目录，未配置（返回 `undefined` 或空）时回退 `pnpm store path`。
+- Docker / 容器 CI 不配置 `store-dir`，保持默认全局 store（`$HOME/.local/share/pnpm/store`）：容器内 HOME 稳定且单文件系统，默认位置即最优；`pnpm store path` 会返回实际使用的值。
 - 使用 `npm config get cache` 获取 npm 缓存目录。
 - 使用 `pip cache dir` 获取 Python pip 缓存目录。
 - 使用 `go tool wails3-wake-cli cache` 获取 Wake 缓存目录，优先 `go tool`，不可用时回退 PATH 中的 `wails3-wake-cli`；两条路都不可用或获取失败时跳过 Wake 缓存，不报错。

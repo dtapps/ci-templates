@@ -38,6 +38,8 @@ runs:
       run: |
         go_path="$(go env GOPATH)"
         go_build_cache="$(go env GOCACHE)"
+        echo "获取到 Go module 目录（GOPATH）: $go_path"
+        echo "获取到 Go build 缓存目录（GOCACHE）: $go_build_cache"
         {
           echo "GO_PATH_DIR=$go_path"
           echo "GO_BUILD_CACHE_DIR=$go_build_cache"
@@ -75,9 +77,15 @@ runs:
       shell: bash
       run: |
         dir="$(pnpm config get store-dir)"
-        if [ -z "$dir" ]; then
-          dir="$(pnpm store path --silent)"
+        # 部分版本未配置时返回空串或字面量 undefined，都视为未取到
+        if [ -z "$dir" ] || [ "$dir" = "undefined" ]; then
+          dir="$(pnpm store path)"
         fi
+        if [ -z "$dir" ]; then
+          echo "::error::pnpm store 目录获取失败：pnpm config get store-dir 与 pnpm store path 均为空"
+          exit 1
+        fi
+        echo "获取到 pnpm store 目录: $dir"
         echo "PNPM_STORE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 pnpm store 目录
@@ -94,6 +102,7 @@ runs:
       shell: bash
       run: |
         dir="$(npm config get cache)"
+        echo "获取到 npm 缓存目录: $dir"
         echo "NPM_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 npm 缓存目录
@@ -110,6 +119,7 @@ runs:
       shell: bash
       run: |
         dir="$(pip cache dir)"
+        echo "获取到 pip 缓存目录: $dir"
         echo "PIP_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
     - name: 缓存 Python pip 缓存目录
@@ -146,6 +156,8 @@ runs:
           echo "WAILS3_WAKE_PROJECT_CACHE=$project_cache"
           echo "WAILS3_WAKE_SYSTEM_CACHE=$system_cache"
         } >> "$GITHUB_ENV"
+        echo "获取到 Wails3 Wake 工作区: $project_cache"
+        echo "获取到 Wails3 Wake 产物缓存: $system_cache/artifacts"
 
     - name: 缓存 Wails3 Wake 工作区
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && hashFiles('**/wails.yaml') != '' && env.WAKE_CLI_OK == 'true'

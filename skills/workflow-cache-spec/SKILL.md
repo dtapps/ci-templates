@@ -30,7 +30,7 @@ description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick 
 >
 > 本文档为配置实现的强制规格。任何 AI 在往 workflow 里加缓存前，必须先按「第 1 节」判定要不要加、加哪几段，再按「第 2 节」核对通用规则。
 >
-> GitHub 侧**推荐优先使用组合 Action** `dtapps/ci-templates/actions/cache`（实现见 `actions/cache/`；实现时 ref 写 dtapps/ci-templates 实际的最新版本号），手写片段仅作兜底与参考；CNB 侧没有对应 Action，按第 4 节的 `docker.volumes` 落地。
+> GitHub 侧**推荐优先使用组合 Action** `dtapps/ci-templates/actions/cache@<ref>`（实现见 `actions/cache/`，ref 填 ci-templates 实际的最新版本号），手写片段仅作兜底与参考；CNB 侧没有对应 Action，按第 4 节的 `docker.volumes` 落地。
 
 ## 模板标识
 
@@ -46,7 +46,7 @@ description_en: "Defines cache steps for GitHub Actions and CNB pipelines: pick 
 |------------------|----------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|
 | Go module        | 仓库有 `go.mod` / `go.sum`                         | `$(go env GOPATH)/pkg/mod`                                                                                               | `hashFiles('**/go.sum')`                                    |
 | Go build 缓存    | 同上                                               | `$(go env GOCACHE)`（Linux 默认 `$HOME/.cache/go-build`）                                                                | `hashFiles('**/go.sum')`                                    |
-| pnpm store       | 仓库有 `pnpm-lock.yaml`，或 workflow 里跑 `pnpm`   | `pnpm config get store-dir`（或 `pnpm store path --silent`）                                                             | 锁文件 hash                                                 |
+| pnpm store       | 仓库有 `pnpm-lock.yaml`，或 workflow 里跑 `pnpm`   | `pnpm config get store-dir`（或 `pnpm store path`）                                                                      | 锁文件 hash                                                 |
 | npm 缓存         | 仓库有 `package-lock.json` / `npm-shrinkwrap.json` | `npm config get cache`（Linux 默认 `$HOME/.npm`）                                                                        | 锁文件 hash                                                 |
 | golangci-lint    | workflow 里有 golangci-lint 步骤                   | `$HOME/.cache/golangci-lint`（可用 `GOLANGCI_LINT_CACHE` 改）                                                            | 矩阵架构（可选）+ `hashFiles('**/go.sum')`                  |
 | Wails3 Wake 缓存 | 仓库有 `wails.yaml` 且用 Wake 构建                 | `go tool wails3-wake-cli cache project` 与 `cache system` 输出的两处（`.wails` + `<UserCacheDir>/wails/wake/artifacts`） | （可选矩阵维度）+ `wails.yaml` / `go.sum` / 前端锁文件 hash |
@@ -113,7 +113,8 @@ pnpm 的 store 是项目/系统可配路径（不等于 GOPATH 那种固定位�
 - 锁文件路径写**实际位置**（yml 里示例是 `frontend/pnpm-lock.yaml`）；前端在仓库根就写 `pnpm-lock.yaml`；不确定就写 `**/pnpm-lock.yaml`。
 - key 与 `restore-keys` 都以 `${{ runner.os }}-${{ runner.arch }}-` 开头，工具段紧随其后（`-pnpm-`），和 Go 的 `-go-mod-` / `-go-build-`、lint 的 `-golangci-lint-` 保持同一形态；不要把系统 / 架构放到工具段后面（`pnpm-${{ runner.os }}-`）。
 - 顺序：`setup-node` → `pnpm/action-setup`（或 `corepack enable`）→ 获取 store 目录 → 缓存 → `pnpm install`。
-- `pnpm config get store-dir` 返回空时改用 `pnpm store path --silent`（部分版本 CI 下 store-dir 未显式配置）。
+- `pnpm config get store-dir` 返回空或 `undefined` 时改用 `pnpm store path`（部分版本 CI 下 store-dir 未显式配置）。
+- **Docker / 容器 CI 不配置 `store-dir`**：容器内 HOME 稳定（`/root` 或 `/github/home`）且单文件系统，pnpm 默认全局 store（`$HOME/.local/share/pnpm/store`）就是最优位置，CNB 卷路径与 `pnpm store path` 取值都按它来；只有镜像 HOME 不固定或需要把 store 固定到挂卷路径时才显式配置，「落进项目内 `.pnpm-store`」只在项目与 HOME 跨文件系统时发生，容器里不会出现。
 - 缓存的是 store（内容寻址的包仓库），不是 `node_modules`；`install` 仍要建硬链接，命中后 install 变快但不为零。
 
 ### 3.3 npm 缓存
