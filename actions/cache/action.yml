@@ -40,7 +40,7 @@ inputs:
     required: false
     default: ''
   pnpm-lock-files:
-    description: 'pnpm / Wails3 Wake 缓存指纹文件，留空时使用 **/pnpm-lock.yaml'
+    description: 'pnpm 缓存指纹文件，留空时使用 **/pnpm-lock.yaml'
     required: false
     default: ''
   npm-lock-files:
@@ -55,6 +55,10 @@ inputs:
     description: 'Wails3 Wake 缓存指纹文件，留空时使用 **/wails.yaml'
     required: false
     default: ''
+  shared:
+    description: '是否跨系统共享平台无关缓存（Go module / pnpm / npm / pip），开启后这四类缓存 key 不再使用 runner.os-arch 前缀，改用 key-prefix（自定义值）或 shared'
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -65,21 +69,30 @@ runs:
       env:
         DEFAULT_KEY_PREFIX: ${{ format('{0}-{1}', runner.os, runner.arch) }}
         CUSTOM_KEY_PREFIX: ${{ inputs.key-prefix }}
+        SHARED_CACHE: ${{ inputs.shared }}
         GO_MOD_HASH: ${{ hashFiles(inputs.go-mod-files || '**/go.mod') }}
         GO_SUM_HASH: ${{ hashFiles(inputs.go-sum-files || '**/go.sum') }}
         PNPM_LOCK_HASH: ${{ hashFiles(inputs.pnpm-lock-files || '**/pnpm-lock.yaml') }}
         NPM_LOCK_HASH: ${{ hashFiles(inputs.npm-lock-files || '**/package-lock.json') }}
         PIP_LOCK_HASH: ${{ hashFiles(inputs.pip-files || '**/requirements*.txt') }}
-        WAKE_HASH: ${{ hashFiles(inputs.wails-files || '**/wails.yaml', inputs.go-sum-files || '**/go.sum', inputs.pnpm-lock-files
-          || '**/pnpm-lock.yaml') }}
+        # 先判定 Wails 配置文件存在，再判定 go.sum 存在，两者都存在时才取组合指纹；不含前端 lockfile，前端依赖变化不应使 Wake 缓存失效
+        WAKE_HASH: ${{ hashFiles(inputs.wails-files || '**/wails.yaml') != '' && hashFiles(inputs.go-sum-files || '**/go.sum')
+          != '' && hashFiles(inputs.wails-files || '**/wails.yaml', inputs.go-sum-files || '**/go.sum') || '' }}
       run: |
         # 前缀留空时回退到系统 + 架构，去掉首尾多余的 - 交给后续步骤统一拼接
         key_prefix="${CUSTOM_KEY_PREFIX:-$DEFAULT_KEY_PREFIX}"
         key_prefix="${key_prefix#-}"
         key_prefix="${key_prefix%-}"
         echo "获取到缓存 key 前缀: $key_prefix"
+        # 平台无关缓存（go-mod / pnpm / npm / pip）的前缀：开启共享时若未自定义前缀则用 shared，未开启时与 key_prefix 一致
+        if [ "$SHARED_CACHE" = "true" ]; then
+          shared_prefix="${CUSTOM_KEY_PREFIX:-shared}"
+        else
+          shared_prefix="$key_prefix"
+        fi
         {
           echo "KEY_PREFIX=$key_prefix"
+          echo "SHARED_KEY_PREFIX=$shared_prefix"
           echo "GO_MOD_HASH=$GO_MOD_HASH"
           echo "GO_SUM_HASH=$GO_SUM_HASH"
           echo "PNPM_LOCK_HASH=$PNPM_LOCK_HASH"
@@ -107,9 +120,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.GO_PATH_DIR }}/pkg/mod
-        key: ${{ env.KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}
+        key: ${{ env.SHARED_KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}
         restore-keys: |
-          ${{ env.KEY_PREFIX }}-go-mod-
+          ${{ env.SHARED_KEY_PREFIX }}-go-mod-
 
     - name: 缓存 Go build 缓存
       if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
@@ -150,9 +163,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.PNPM_STORE_DIR }}
-        key: ${{ env.KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}
+        key: ${{ env.SHARED_KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}
         restore-keys: |
-          ${{ env.KEY_PREFIX }}-pnpm-
+          ${{ env.SHARED_KEY_PREFIX }}-pnpm-
 
     - name: 获取 npm 缓存目录
       if: inputs.npm == 'true' && env.NPM_LOCK_HASH != ''
@@ -167,9 +180,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.NPM_CACHE_DIR }}
-        key: ${{ env.KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}
+        key: ${{ env.SHARED_KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}
         restore-keys: |
-          ${{ env.KEY_PREFIX }}-npm-
+          ${{ env.SHARED_KEY_PREFIX }}-npm-
 
     - name: 获取 Python pip 缓存目录
       if: inputs.pip == 'true' && env.PIP_LOCK_HASH != ''
@@ -184,9 +197,9 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ env.PIP_CACHE_DIR }}
-        key: ${{ env.KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}
+        key: ${{ env.SHARED_KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}
         restore-keys: |
-          ${{ env.KEY_PREFIX }}-pip-
+          ${{ env.SHARED_KEY_PREFIX }}-pip-
 
     - name: 获取 Wails3 Wake 缓存目录
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != ''

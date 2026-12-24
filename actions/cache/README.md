@@ -37,6 +37,7 @@
 - 使用 `go tool wails3-wake-cli cache` 获取 Wake 缓存目录，优先 `go tool`，不可用时回退 PATH 中的 `wails3-wake-cli`；两条路都不可用或获取失败时跳过 Wake 缓存，不报错。
 - 在首个步骤「计算缓存指纹」中用 `hashFiles()` 一次性生成各段指纹并写入 `GITHUB_ENV`，后续步骤（含 post 阶段）只读环境变量。
 - 默认使用 `runner.os` + `runner.arch` 作为 Key 前缀区分操作系统与架构缓存，可通过 `key-prefix` 输入整体覆盖。
+- 平台无关缓存（Go Modules / pnpm / npm / pip）可通过 `shared` 输入跨系统共享：开启后这四类改用 `SHARED_KEY_PREFIX` 前缀（自定义 `key-prefix` 或固定 `shared`），Go Build / golangci-lint / Wails3 Wake 始终按系统与架构隔离。
 - 使用 `restore-keys` 实现依赖变更后的部分缓存恢复。
 
 ## 4. 输入参数
@@ -49,6 +50,7 @@
 | npm           | boolean | true   | 是否启用 npm 缓存                  |
 | pip           | boolean | true   | 是否启用 Python pip 缓存           |
 | wails3-wake   | boolean | true   | 是否启用 Wails3 Wake 缓存          |
+| shared        | boolean | false  | 是否跨系统共享平台无关缓存（Go Modules / pnpm / npm / pip） |
 
 所有缓存默认启用，可以根据项目需求单独关闭。pnpm 与 npm 对应互斥的包管理器，按项目实际使用的那个启用即可。
 
@@ -61,7 +63,7 @@
 | key-prefix      | `${{ runner.os }}-${{ runner.arch }}` | 缓存 Key 前缀，首尾多余的 `-` 会被去掉    |
 | go-mod-files    | `**/go.mod`                           | Go 缓存判定文件                           |
 | go-sum-files    | `**/go.sum`                           | Go / golangci-lint / Wails3 Wake 指纹文件 |
-| pnpm-lock-files | `**/pnpm-lock.yaml`                   | pnpm / Wails3 Wake 指纹文件               |
+| pnpm-lock-files | `**/pnpm-lock.yaml`                   | pnpm 指纹文件                             |
 | npm-lock-files  | `**/package-lock.json`                | npm 指纹文件                              |
 | pip-files       | `**/requirements*.txt`                | pip 指纹文件                              |
 | wails-files     | `**/wails.yaml`                       | Wails3 Wake 指纹文件                      |
@@ -76,18 +78,22 @@ Key 前缀默认为 `${{ runner.os }}-${{ runner.arch }}`。`runner.arch` 是 ru
 
 每个缓存段除了输入开关，还要求对应指纹文件命中，未命中时该段指纹为空，缓存步骤自动跳过（不视为错误）。指纹文件默认值与可覆盖输入见第 4 章。
 
-| 缓存                  | Key 模板                                                           | restore-keys                                   |
-|-----------------------|--------------------------------------------------------------------|------------------------------------------------|
-| Go Modules            | `${{ env.KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}`              | `${{ env.KEY_PREFIX }}-go-mod-`                |
-| Go Build              | `${{ env.KEY_PREFIX }}-go-build-${{ env.GO_SUM_HASH }}`            | `${{ env.KEY_PREFIX }}-go-build-`              |
-| golangci-lint         | `${{ env.KEY_PREFIX }}-golangci-lint-${{ env.GO_SUM_HASH }}`       | `${{ env.KEY_PREFIX }}-golangci-lint-`         |
-| pnpm                  | `${{ env.KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}`             | `${{ env.KEY_PREFIX }}-pnpm-`                  |
-| npm                   | `${{ env.KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}`               | `${{ env.KEY_PREFIX }}-npm-`                   |
-| Python pip            | `${{ env.KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}`               | `${{ env.KEY_PREFIX }}-pip-`                   |
-| Wails3 Wake Project   | `${{ env.KEY_PREFIX }}-wails3-wake-project-${{ env.WAKE_HASH }}`   | `${{ env.KEY_PREFIX }}-wails3-wake-project-`   |
-| Wails3 Wake Artifacts | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}` | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-` |
+| 缓存                  | Key 模板                                                                    | restore-keys                                   |
+|-----------------------|-----------------------------------------------------------------------------|------------------------------------------------|
+| Go Modules            | `${{ env.SHARED_KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}`                | `${{ env.SHARED_KEY_PREFIX }}-go-mod-`         |
+| Go Build              | `${{ env.KEY_PREFIX }}-go-build-${{ env.GO_SUM_HASH }}`                     | `${{ env.KEY_PREFIX }}-go-build-`              |
+| golangci-lint         | `${{ env.KEY_PREFIX }}-golangci-lint-${{ env.GO_SUM_HASH }}`                | `${{ env.KEY_PREFIX }}-golangci-lint-`         |
+| pnpm                  | `${{ env.SHARED_KEY_PREFIX }}-pnpm-${{ env.PNPM_LOCK_HASH }}`               | `${{ env.SHARED_KEY_PREFIX }}-pnpm-`           |
+| npm                   | `${{ env.SHARED_KEY_PREFIX }}-npm-${{ env.NPM_LOCK_HASH }}`                 | `${{ env.SHARED_KEY_PREFIX }}-npm-`            |
+| Python pip            | `${{ env.SHARED_KEY_PREFIX }}-pip-${{ env.PIP_LOCK_HASH }}`                 | `${{ env.SHARED_KEY_PREFIX }}-pip-`            |
+| Wails3 Wake Project   | `${{ env.KEY_PREFIX }}-wails3-wake-project-${{ env.WAKE_HASH }}`            | `${{ env.KEY_PREFIX }}-wails3-wake-project-`   |
+| Wails3 Wake Artifacts | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}`          | `${{ env.KEY_PREFIX }}-wails3-wake-artifacts-` |
 
-Wails3 Wake 的指纹由 `wails.yaml`、`go.sum`、`pnpm-lock.yaml` 组合而成，其中后两者复用 `go-sum-files` / `pnpm-lock-files` 的自定义值，保证与其它缓存段口径一致。
+`shared` 输入开启时，Go Modules / pnpm / npm / pip 四类平台无关缓存改用 `SHARED_KEY_PREFIX` 作为前缀：未自定义 `key-prefix` 时为固定值 `shared`，三个系统写入与读取同一批缓存条目；已自定义 `key-prefix` 时沿用自定义值。关闭（默认）时 `SHARED_KEY_PREFIX` 与 `KEY_PREFIX` 相同，行为不变。Go Build / golangci-lint / Wails3 Wake 的内容与平台绑定，始终使用 `KEY_PREFIX` 隔离。
+
+四类共享的跨系统安全性：Go Modules 存纯源码，pnpm store 与 npm cache 为内容寻址的 tarball 存储（不含 symlink），pip 缓存恢复后由 pip 按平台 wheel 标签自行选择，均与操作系统无关；缓存条目以 zip 归档跨系统传输由 `actions/cache` 处理，无需额外配置。
+
+Wails3 Wake 的启用前提是 `wails.yaml` 与 `go.sum` 同时存在，指纹由两者组合而成（复用 `wails-files` / `go-sum-files` 的自定义值），不包含前端 lockfile，前端依赖变化不会使 Wake 缓存失效。
 
 ## 6. 使用方式
 
@@ -156,7 +162,7 @@ Wails3 Wake 的指纹由 `wails.yaml`、`go.sum`、`pnpm-lock.yaml` 组合而成
 ## 8. 缓存管理原则
 
 1. 每种缓存使用独立的缓存 Key。
-2. 不同操作系统与架构之间默认隔离。
+2. 不同操作系统与架构之间默认隔离；平台无关的 Go Modules / pnpm / npm / pip 四类可通过 `shared` 输入开启跨系统共享。
 3. 依赖文件发生变化时生成新的缓存 Key。
 4. 优先恢复完全匹配的缓存。
 5. 完全匹配失败时使用 `restore-keys` 恢复旧缓存。
@@ -206,7 +212,7 @@ Action 定义：https://raw.githubusercontent.com/dtapps/ci-templates/main/actio
 1. 缓存步骤放在安装依赖、代码检查、构建之前。
 2. uses 固定为 dtapps/ci-templates/actions/cache@<ref>，ref 写当前仓库实际锁定的 ci-templates 版本 Tag，禁止写 @main。
 3. 只开启项目真实用到的缓存类型，其余显式设为 'false'：go / golangci-lint / pnpm / npm / pip / wails3-wake。
-4. 需要自定义 Key 前缀或指纹文件时使用 key-prefix / go-mod-files / go-sum-files / pnpm-lock-files / npm-lock-files / pip-files / wails-files；不写则保持默认。
+4. 需要自定义 Key 前缀或指纹文件时使用 key-prefix / go-mod-files / go-sum-files / pnpm-lock-files / npm-lock-files / pip-files / wails-files；不写则保持默认。多系统矩阵构建且想共用平台无关缓存时，追加 shared: 'true'。
 5. 不要额外添加 checkout、setup-go、安装依赖等本 Action 不负责的步骤。
 6. 落地后说明：仓库实际存在哪些依赖清单文件，哪些缓存类型会被自动跳过。
 ```
