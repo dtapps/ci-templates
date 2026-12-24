@@ -21,6 +21,7 @@
 #   scripts/format.sh markdown     # 仅 Markdown
 #   scripts/format.sh docker       # 仅 Dockerfile
 #   scripts/format.sh tools        # 把上面用到的工具写进 go.mod（go get -tool）
+#   scripts/format.sh install      # 用 go install 把上面用到的工具装到 GOPATH/bin
 #
 # 移植到其它项目：
 #   复制本脚本与 scripts/lib.sh，再在项目根写一个 .formatrc（参数 / 目标 / 排除等
@@ -72,20 +73,22 @@ JSON5FMT_INSTALL="go install github.com/mitranim/jsonfmt/jsonfmt@latest"
 SQLFMT_CMD="sql-formatter"
 SQLFMT_INSTALL="go install github.com/wasilibs/go-sql-formatter/v15/cmd/sql-formatter@latest"
 MARKDOWNFMT_CMD="markdownfmt"
-MARKDOWNFMT_INSTALL="go install github.com/Kunde21/markdownfmt@latest"
+MARKDOWNFMT_INSTALL="go install github.com/Kunde21/markdownfmt/v3/cmd/markdownfmt@latest"
 SHFMT_CMD="shfmt"
 SHFMT_INSTALL="go install mvdan.cc/sh/v3/cmd/shfmt@latest"
 DOCKERFMT_CMD="dockerfmt"
 DOCKERFMT_INSTALL="go install github.com/reteps/dockerfmt@latest"
 
-# 写入 go.mod 的工具包（scripts/format.sh tools 用），与上面的安装提示一一对应。
-# 写进去之后由 go.mod 的 tool 指令管理版本，调用方式为 `go tool <名称>`。
+# 格式化工具的包路径（scripts/format.sh 的 tools / install 用），
+# 与上面的安装提示一一对应：
+# - tools：写进 go.mod 之后由 tool 指令管理版本，调用方式为 `go tool <名称>`；
+# - install：直接 `go install <pkg>@latest` 装到 GOPATH/bin，不写 go.mod。
 TOOL_PACKAGES=(
   github.com/google/yamlfmt/cmd/yamlfmt
   github.com/itchyny/gojq/cmd/gojq
   github.com/mitranim/jsonfmt/jsonfmt
   github.com/wasilibs/go-sql-formatter/v15/cmd/sql-formatter
-  github.com/Kunde21/markdownfmt
+  github.com/Kunde21/markdownfmt/v3/cmd/markdownfmt
   mvdan.cc/sh/v3/cmd/shfmt
   github.com/reteps/dockerfmt
 )
@@ -647,6 +650,34 @@ install_tools() {
   log "已写入 $ok 个工具，之后由 go tool <名称> 调用（版本随 go.mod）"
 }
 
+# install_bins：用 go install 把格式化工具装到 GOPATH/bin，不写 go.mod。
+#
+# 与 install_tools 的区别：版本取最新，不随 go.mod 固定，也不产生 go.mod / go.sum
+# 改动；适合不想往 go.mod 写 tool 指令的环境。
+install_bins() {
+  if ! command -v go >/dev/null 2>&1; then
+    printf '❌ 未找到 go 命令，无法 go install\n' >&2
+    return 1
+  fi
+
+  local pkg ok=0 failed=0
+  for pkg in ${TOOL_PACKAGES[@]+"${TOOL_PACKAGES[@]}"}; do
+    log "go install: ${pkg}@latest"
+    if go install "${pkg}@latest"; then
+      ok=$((ok + 1))
+    else
+      printf '❌ 安装失败: %s\n' "$pkg" >&2
+      failed=$((failed + 1))
+    fi
+  done
+
+  if [ "$failed" -ne 0 ]; then
+    printf '❌ %d 个工具安装失败，%d 个成功。\n' "$failed" "$ok" >&2
+    return 1
+  fi
+  log "已安装 $ok 个工具到 GOPATH/bin（版本为 latest）"
+}
+
 main() {
   case "${1:-all}" in
     yaml)
@@ -673,6 +704,9 @@ main() {
     tools)
       run_step "工具写入 go.mod" install_tools
       ;;
+    install)
+      run_step "go install 安装工具" install_bins
+      ;;
     all)
       run_step "YAML 格式化" fmt_yaml
       run_step "JSON 格式化" fmt_json
@@ -683,7 +717,7 @@ main() {
       run_step "Dockerfile 格式化" fmt_docker
       ;;
     *)
-      printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|tools|all]\n' "$0" >&2
+      printf '用法: %s [yaml|json|json5|sql|shell|markdown|docker|tools|install|all]\n' "$0" >&2
       exit 2
       ;;
   esac
