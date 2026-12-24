@@ -4,6 +4,8 @@
 
 **落地 workflow 时**：凡 `uses` 命中下方「需 `custom.regex`」表且带对应 `with:` 版本输入（排除 `datasource` 为「无」的行），必须主动在版本行上方按表补 `# renovate:` 注释，不要等用户提出；同时启用 `custom.regex`、`customManagers` 与 `packageRules`（见 `manager-recipes.md`）。例外：若该 Action 已指定 `go-version-file`（从 Go 模块文件读取 CLI 版本），则不补 `# renovate:` 注释——版本由 `gomod` manager 更新 go.mod 自动带动。
 
+**版本为 `latest` 或省略时先提问**：若命中本表或上方官方名单的 `with:` 版本输入（`version` / `wake-cli-version` / `sqlc-version` 等）写的是 `latest` 或没有写，**且未指定 `go-version-file`**，必须主动提问用户是否要改成当前最新版本号，等用户确认后再改，不要擅自修改。理由：`latest` 是动态值，Renovate 不会自动升级，且构建不可重现。
+
 ## 官方已支持（无需 `custom.regex`）
 
 完整名单见 Renovate 官方文档：https://docs.renovatebot.com/modules/manager/github-actions/#updating-with-values-in-github-actions
@@ -25,8 +27,9 @@
 | `dtapps/ci-templates/actions/mygo`   | `version`          | `go`              | `mygo` / `github.com/egoist/mygo`                | 同上                                                                                                                                                                                                                   |
 | `dtapps/ci-templates/actions/nsgo`   | `version`          | `github-releases` | `nsgo` / `nsgo-dev/nsgo`                         | 只有 nightly 预发布时需 `ignoreUnstable: false`                                                                                                                                                                        |
 | `dtapps/ci-templates/actions/viva`   | `version`          | `github-releases` | `viva` / `vivaui/viva`                           | —                                                                                                                                                                                                                      |
-| `sqlc-dev/setup-sqlc`                | `sqlc-version`     | `github-releases` | `sqlc` / `sqlc-dev/sqlc`                         | 正则用 `[\w-]*version:` 兼容非 `version` 输入名                                                                                                                                                                        |
-| `go-task/setup-task`                 | `version`          | `github-releases` | `task` / `go-task/task`                          | 建议写具体版本，不用 `3.x` 这类 range                                                                                                                                                                                  |
+| `sqlc-dev/setup-sqlc`                | `sqlc-version`     | `github-releases` | `sqlc` / `sqlc-dev/sqlc`                         | —                                                                                                                                                                                                                      |
+| `go-task/setup-task`                 | `version`          | `github-releases` | `task` / `go-task/task`                          | —                                                                                                                                                                                                                      |
+| `nsis-dev/setup-nsis`                | `version`          | `custom.nsis`     | `nsis` / —                                       | 版本源为 SourceForge `best_release.json`，`customDatasources` 配方见 `manager-recipes.md`                                                                                                                              |
 
 注释写法（`customManagers` 正则与 `packageRules` 配方见 `manager-recipes.md`「自定义 Action 的 with 版本（custom.regex）」）：
 
@@ -41,10 +44,9 @@
 
 无需 `custom.regex`，只更新 `uses: ...@<tag>`：
 
-| `uses`                              | 说明                                 |
-|-------------------------------------|--------------------------------------|
-| `nsis-dev/setup-nsis`               | 只按 action tag 更新（如 `@v1.2.1`） |
-| `dtapps/ci-templates/actions/cache` | 无版本输入                           |
+| `uses`                              | 说明       |
+|-------------------------------------|------------|
+| `dtapps/ci-templates/actions/cache` | 无版本输入 |
 
 ## 注意事项
 

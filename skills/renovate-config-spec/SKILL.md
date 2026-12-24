@@ -168,6 +168,8 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
 
 **落地 workflow 时自动补注释（强制）**：在目标仓库编写或新增 GitHub Actions workflow 时，凡 `uses` 命中 `references/action-version-table.md`「需 `custom.regex`」表且配置了对应 `with:` 版本输入的行，**必须主动在版本行上方按表补上 `# renovate:` 注释**（`datasource` / `depName` / `packageName` / `versioning` 照表填写），并同步启用 `.github/renovate.json5` 的 `custom.regex`、`customManagers` 与 `packageRules`；不要等用户单独提出。例外：表中 `datasource` 为「无」的行（如 `wake-cli-install-mode: binary`，按实际安装模式取对应行）、「无 `with:` 版本输入」表里的 Action，以及已指定 `go-version-file` 从 Go 模块文件读取 CLI 版本的 Action（版本由 `gomod` manager 更新 go.mod 自动带动）均不补注释。
 
+**版本为 `latest` 或省略时先提问（强制）**：落地或审查 workflow 时，若命中 `references/action-version-table.md` 或官方名单的 `with:` 版本输入（`version` / `wake-cli-version` / `sqlc-version` 等）写的是 `latest` 或没有写，且未指定 `go-version-file`，必须主动提问用户是否要改成当前最新版本号，等确认后再改，不要擅自修改（`latest` 不会被 Renovate 升级，且构建不可重现）。
+
 私有仓库镜像（如 `docker.cnb.cool/...`）需要凭据时：**先提问是否已配置 Mend Host Rules**（见第 7 节）；已配置则 `.github/renovate.json5` 不写 `hostRules`、也不跳过扫描；未配置且暂不配凭据时用 `packageRules` 的 `enabled: false` 跳过，并注释说明凭据由 dependabot.yml 的 `registries` 提供。
 
 ## 5. packageRules 组织
@@ -258,6 +260,7 @@ Merge Confidence 徽章的配置**完全取决于 Renovate 的运行方式**，�
 10. 项目引用私有 registry 镜像时已先提问 Mend Host Rules 配置情况：已在 Mend 配置则 `.github/renovate.json5` 无 `hostRules`、无对应 `enabled: false` 跳过规则；若写了仓库级 `hostRules`，确认确未在组织级 Host Rules 覆盖、secret 已在平台侧配置（App 在 developer.mend.io Credentials；自托管在 bot config），`matchHost` 与 Dockerfile 的 `FROM` host 一致，无明文密码，且已删除对应镜像的 `enabled: false` 跳过规则。
 11. 工作流里凡 `uses` 命中 `references/action-version-table.md`「需 `custom.regex`」表且带对应 `with:` 版本输入（排除 `datasource` 为「无」的行及已指定 `go-version-file` 的行）：版本行上方已按表补 `# renovate:` 注释，且标明了真实 `datasource` 与 `packageName`；`.github/renovate.json5` 已写 `customManagers`（`customType: "regex"` + `managerFilePatterns` + `matchStrings`），`enabledManagers` 若存在则已包含 `"custom.regex"`，`packageRules` 里为 `custom.regex` 写了标签规则、`minimumReleaseAge` 与非 major 分组；新 Action 已同步登记到名单表格。
 12. 自定义 Action 的 `# renovate:` 注释里，monorepo 多主版本工具（如 `wailsapp/wails` 的 v2/v3）用 `depName` 别名区分并设置 `allowedVersions`，没有把不存在的版本数据源（如静态文件分发的工具）硬配成无效 manager。
+13. 命中 `references/action-version-table.md` 或官方名单的 `with:` 版本输入写成 `latest` 或省略、且未指定 `go-version-file` 时，已先提问用户是否改成当前最新版本号，未擅自修改。
 
 ## 附带资源
 

@@ -288,6 +288,31 @@
     },
 ```
 
+### custom datasource：NSIS（SourceForge）
+
+`nsis-dev/setup-nsis` 的 `version` 来自 SourceForge `best_release.json`，Renovate 无现成 datasource，用 `custom` datasource 提取 `release.filename`（如 `/NSIS 3/3.13/nsis-3.13-setup.exe`）里的版本号。顶层配置：
+
+```json5
+  customDatasources: {
+    nsis: {
+      defaultRegistryUrlTemplate: "https://sourceforge.net/projects/nsis/best_release.json",
+      format: "json",
+      transformTemplates: [
+        "{\"releases\":[{\"version\": $split($split(release.filename, \"/\")[2], \"-\")[0]}]}",
+      ],
+    },
+  },
+```
+
+workflow 里固定具体版本并按表补注释：
+
+```yaml
+- uses: nsis-dev/setup-nsis@v1.2.1
+  with:
+    # renovate: datasource=custom.nsis depName=nsis versioning=semver
+    version: '3.13'
+```
+
 ### 名单表格
 
 官方白名单、需 `custom.regex` 的 Action 数据源对照表与无版本输入清单，统一维护在 `references/action-version-table.md`；新增 `dtapps/ci-templates/actions/<name>` 或引入新的 setup Action 时同步登记。
