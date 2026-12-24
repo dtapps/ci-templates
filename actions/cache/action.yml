@@ -105,13 +105,20 @@ runs:
     - name: 获取 Go 缓存目录
       if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
       run: |
         go_path="$(go env GOPATH)"
         go_build_cache="$(go env GOCACHE)"
+        # 本地路径按平台分隔符拼接，避免 Windows 上出现 C:\...\go/pkg/mod 这类混用分隔符的路径
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then sep="\\"; else sep='/'; fi
+        go_mod_cache="${go_path}${sep}pkg${sep}mod"
         echo "获取到 Go module 目录（GOPATH）: $go_path"
+        echo "获取到 Go module 缓存目录: $go_mod_cache"
         echo "获取到 Go build 缓存目录（GOCACHE）: $go_build_cache"
         {
           echo "GO_PATH_DIR=$go_path"
+          echo "GO_MOD_CACHE_DIR=$go_mod_cache"
           echo "GO_BUILD_CACHE_DIR=$go_build_cache"
         } >> "$GITHUB_ENV"
 
@@ -119,7 +126,7 @@ runs:
       if: inputs.go == 'true' && env.GO_MOD_HASH != '' && env.GO_SUM_HASH != ''
       uses: actions/cache@v6
       with:
-        path: ${{ env.GO_PATH_DIR }}/pkg/mod
+        path: ${{ env.GO_MOD_CACHE_DIR }}
         key: ${{ env.SHARED_KEY_PREFIX }}-go-mod-${{ env.GO_SUM_HASH }}
         restore-keys: |
           ${{ env.SHARED_KEY_PREFIX }}-go-mod-
@@ -204,6 +211,8 @@ runs:
     - name: 获取 Wails3 Wake 缓存目录
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != ''
       shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
       run: |
         # 先判定 CLI：直接执行 go tool wails3-wake-cli，没有就用 wails3-wake-cli
         if go tool wails3-wake-cli >/dev/null 2>&1; then
@@ -221,13 +230,17 @@ runs:
           echo "::warning::Wails3 Wake 缓存已跳过：$wake_cli cache system 获取失败"
           exit 0
         fi
+        # 本地路径按平台分隔符拼接，避免 Windows 上出现 C:\...\wails\wake/artifacts 这类混用分隔符的路径
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then sep="\\"; else sep='/'; fi
+        artifacts_cache="${system_cache}${sep}artifacts"
         {
           echo "WAKE_CLI_OK=true"
           echo "WAILS3_WAKE_PROJECT_CACHE=$project_cache"
           echo "WAILS3_WAKE_SYSTEM_CACHE=$system_cache"
+          echo "WAILS3_WAKE_ARTIFACTS_CACHE=$artifacts_cache"
         } >> "$GITHUB_ENV"
         echo "获取到 Wails3 Wake 工作区: $project_cache"
-        echo "获取到 Wails3 Wake 产物缓存: $system_cache/artifacts"
+        echo "获取到 Wails3 Wake 产物缓存: $artifacts_cache"
 
     - name: 缓存 Wails3 Wake 工作区
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != '' && env.WAKE_CLI_OK == 'true'
@@ -242,7 +255,7 @@ runs:
       if: inputs.go == 'true' && inputs.wails3-wake == 'true' && env.WAKE_HASH != '' && env.WAKE_CLI_OK == 'true'
       uses: actions/cache@v6
       with:
-        path: ${{ env.WAILS3_WAKE_SYSTEM_CACHE }}/artifacts
+        path: ${{ env.WAILS3_WAKE_ARTIFACTS_CACHE }}
         key: ${{ env.KEY_PREFIX }}-wails3-wake-artifacts-${{ env.WAKE_HASH }}
         restore-keys: |
           ${{ env.KEY_PREFIX }}-wails3-wake-artifacts-
