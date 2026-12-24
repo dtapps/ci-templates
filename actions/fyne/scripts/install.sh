@@ -3,8 +3,26 @@
 set -eu
 
 PACKAGE='fyne.io/tools/cmd/fyne'
+GO_MODULE='fyne.io/tools'
 BINARY='fyne'
 version="${VERSION:-latest}"
+
+if [ -n "${GO_VERSION_FILE:-}" ]; then
+  if [ -f "$GO_VERSION_FILE" ]; then
+    mod_version="$(go list -m -modfile="$GO_VERSION_FILE" -f '{{.Version}}' "$GO_MODULE" 2>/dev/null || true)"
+    case "$mod_version" in
+      v[0-9]*)
+        version="$mod_version"
+        echo "从 $GO_VERSION_FILE 读取到 $GO_MODULE 版本: $version"
+        ;;
+      *)
+        echo "::warning::$GO_VERSION_FILE 中未找到 $GO_MODULE 的有效版本，回退 version: $version"
+        ;;
+    esac
+  else
+    echo "::warning::go-version-file 不存在: $GO_VERSION_FILE，回退 version: $version"
+  fi
+fi
 bin_dir="$(go env GOPATH)/bin"
 exe=''
 if [ "${RUNNER_OS:-}" = 'Windows' ]; then exe='.exe'; fi

@@ -11,6 +11,10 @@ inputs:
     description: 'viva 版本，默认 latest'
     required: false
     default: 'latest'
+  go-version-file:
+    description: 'Go 模块版本文件（如 go.mod）；指定时从中读取 CLI 所属模块版本，覆盖 version'
+    required: false
+    default: ''
   install-mode:
     description: '安装方式：binary（下载官方 Release 二进制，默认，失败回退 go install）/ go-install（源码编译）'
     required: false
@@ -47,6 +51,7 @@ runs:
       env:
         INSTALL_MODE: ${{ inputs.install-mode }}
         VERSION: ${{ inputs.version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
         RUNNER_OS: ${{ runner.os }}
         RUNNER_ARCH: ${{ runner.arch }}
       run: sh "$GITHUB_ACTION_PATH/scripts/install.sh"

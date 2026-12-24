@@ -11,6 +11,10 @@ inputs:
     description: 'gogio 版本，默认 latest'
     required: false
     default: 'latest'
+  go-version-file:
+    description: 'Go 模块版本文件（如 go.mod）；指定时从中读取 CLI 所属模块版本，覆盖 version'
+    required: false
+    default: ''
 
 outputs:
   version:
@@ -42,5 +46,6 @@ runs:
       shell: sh
       env:
         VERSION: ${{ inputs.version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
         RUNNER_OS: ${{ runner.os }}
       run: sh "$GITHUB_ACTION_PATH/scripts/install.sh"

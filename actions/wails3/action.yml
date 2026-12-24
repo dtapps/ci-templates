@@ -11,6 +11,10 @@ inputs:
     description: 'wails3 版本，默认 latest'
     required: false
     default: 'latest'
+  go-version-file:
+    description: 'Go 模块版本文件（如 go.mod）；指定时从中读取 CLI 所属模块版本，覆盖 version'
+    required: false
+    default: ''
   wake:
     description: '是否导出 WAILS_EXP_USE_WAKE=1（Wake 构建必需）'
     required: false
@@ -60,6 +64,7 @@ runs:
       shell: sh
       env:
         VERSION: ${{ inputs.version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
         RUNNER_OS: ${{ runner.os }}
         RUNNER_ARCH: ${{ runner.arch }}
       run: sh "$GITHUB_ACTION_PATH/scripts/install-wails3.sh"
@@ -80,6 +85,7 @@ runs:
       env:
         INSTALL_MODE: ${{ inputs.wake-cli-install-mode }}
         VERSION: ${{ inputs.wake-cli-version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
         RUNNER_OS: ${{ runner.os }}
         RUNNER_ARCH: ${{ runner.arch }}
       run: sh "$GITHUB_ACTION_PATH/scripts/install-wake-cli.sh"
