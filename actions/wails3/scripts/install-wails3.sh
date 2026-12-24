@@ -39,7 +39,8 @@ if [ ! -x "$path" ]; then
 fi
 
 raw="$("$path" version 2>/dev/null || "$path" -version 2>/dev/null || true)"
-resolved="$(printf '%s' "$raw" | head -n 1)"
+# 取第一行非空内容，避免输出首行为空导致显示「未知」
+resolved="$(printf '%s' "$raw" | sed -n '/[^[:space:]]/p' | head -n 1)"
 echo "获取到 wails3 路径: $path"
 echo "获取到 wails3 版本: ${resolved:-未知}"
 write_output path "$path"

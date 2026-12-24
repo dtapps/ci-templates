@@ -15,6 +15,7 @@ dist/
 .trae
 .codebuddy
 .mimosa
+.openidea
 
 # Ai
 AGENTS.md

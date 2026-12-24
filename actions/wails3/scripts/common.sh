@@ -61,6 +61,9 @@ unpack() {
     *.zip)
       if command -v unzip >/dev/null 2>&1; then
         unzip -oq "$archive" -d "$dir"
+      elif [ "${RUNNER_OS:-}" = "Windows" ] && [ -x /c/Windows/System32/tar.exe ]; then
+        # Windows 的 Git Bash 自带 GNU tar 不支持 zip，改用系统自带的 bsdtar
+        /c/Windows/System32/tar.exe -xf "$archive" -C "$dir"
       else
         tar -xf "$archive" -C "$dir"
       fi

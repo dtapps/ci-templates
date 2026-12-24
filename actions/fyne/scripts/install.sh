@@ -42,7 +42,7 @@ if [ ! -x "$path" ]; then
 fi
 
 raw="$("$path" version 2>/dev/null || "$path" --version 2>/dev/null || true)"
-resolved="$(printf '%s' "$raw" | head -n 1)"
+resolved="$(printf '%s' "$raw" | sed -n '/[^[:space:]]/p' | head -n 1)"
 echo "获取到 ${BINARY} 路径: $path"
 echo "获取到 ${BINARY} 版本: ${resolved:-未知}"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
