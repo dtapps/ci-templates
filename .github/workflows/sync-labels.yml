@@ -1,21 +1,27 @@
-name: 同步依赖更新机器人标签
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+name: Sync Dependency Update Bot Labels
+
 on:
+  workflow_call: # 供下游仓库以 reusable workflow 方式调用
   push:
     branches: ['**']
     paths:
       - '.github/dependabot.yml'
       - '.github/renovate.json5'
   workflow_dispatch:
+
 permissions:
-  contents: read
-  issues: write
+  contents: read # 检出调用方仓库代码所需
+  issues: write # 创建/更新标签（gh label create）所需，调用方也须具备此权限
+
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
-      - name: 从 dependabot.yml / renovate.json5 自动创建标签
+      - name: 从 dependabot.yml / renovate.json5 自动创建标签（存在时）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -26,6 +32,7 @@ jobs:
 
           # Dependabot 标签（文件存在时）
           if [ -f .github/dependabot.yml ]; then
+            echo '📄 读取 .github/dependabot.yml'
             yq -r '.updates[].labels[]?' .github/dependabot.yml >> "$labels_file"
           fi
 
@@ -34,11 +41,16 @@ jobs:
           # 裸 key 的正则必须兼容单行内联对象（如 {matchManagers: [...], addLabels: [...]}），
           # 不能用 ^\s* 只匹配行首，否则内联 key 不会被加引号、JSON.parse 直接报错。
           if [ -f .github/renovate.json5 ]; then
+            echo '📄 读取 .github/renovate.json5'
             node -e 'const fs=require("fs");const s=fs.readFileSync(".github/renovate.json5","utf8").split("\n").filter(l=>!l.trim().startsWith("//")).join("\n").replace(/([{,]\s*)([A-Za-z_$][\w$]*)(\s*:)/g,"$1\"$2\"$3").replace(/,(\s*[}\]])/g,"$1");const c=JSON.parse(s);console.log([...(c.labels||[]),...(c.packageRules||[]).flatMap(r=>r.addLabels||[])].join("\n"))' >> "$labels_file"
           fi
 
           # 跨两个文件统一去重：同名标签（如 dependencies/go/frontend）只创建一次
           labels=$(sed '/^[[:space:]]*$/d' "$labels_file" | sort -u)
+          if [ -z "$labels" ]; then
+            echo '⏭️ 配置文件中未定义任何标签，跳过标签同步'
+            exit 0
+          fi
 
           echo "📋 发现以下标签（已去重）："
           echo "$labels"
