@@ -1,6 +1,6 @@
 # https://docs.cnb.cool/zh/build/build-node.html
 # https://docs.cnb.cool/zh/build/internal-steps/testing/coverage.html
-# Go 单元测试覆盖率（增量红线）。
+
 .trigger_pull_coverage_go: &trigger_pull_coverage_go
   name: Go 单元测试覆盖率（增量红线）
   runner:

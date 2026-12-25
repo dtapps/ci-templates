@@ -1,0 +1,31 @@
+# https://docs.cnb.cool/zh/build/build-node.html
+
+.trigger_push_check_linux_node_single_amd64: &trigger_push_check_linux_node_single_amd64
+  name: 推送检查 Linux Node 单架构 (amd64)
+  runner:
+    tags: cnb:arch:amd64
+  docker:
+    image: docker.cnb.cool/dtapp/golang:latest # 统一使用预构建的 CI 环境镜像
+    # 工作流缓存规范（workflow-cache-spec）1.3.6
+    volumes:
+      - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储，加速 Node 依赖安装
+  env:
+    GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
+  stages:
+    - name: 安装 Node 依赖
+      script: make deps-node
+    - name: 同步 Node 依赖 (确保环境一致)
+      script: make check-node-install
+    - name: 检查 Node 安全漏洞 (仅高危阻断)
+      script: make check-node-audit
+    - name: 检查 Node 过时依赖
+      script: make check-node-outdated
+    - name: 检测 Node 未使用的依赖 (knip)
+      script: make check-node-knip
+    - name: 运行 Node 单元测试
+      script: make check-node-vitest
+
+'**':
+  push:
+    - *trigger_push_check_linux_node_single_amd64

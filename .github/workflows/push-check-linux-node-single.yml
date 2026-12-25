@@ -1,0 +1,100 @@
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+# https://github.com/actions/cache
+# https://github.com/dtapps/golang
+name: 推送检查 Linux Node 单架构
+
+on:
+  workflow_call: # 供下游仓库以 reusable workflow 方式调用
+  # push:
+  #   branches: ['**']
+  # pull_request:
+  #   branches: ['**']
+
+permissions:
+  contents: read # 检出调用方代码与模板仓库自身所需
+  packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # 去重 Action 查询历史 run / job 所需
+
+# CI 去重：同一提交在 push 与 pull_request 双触发下只跑一次。
+# concurrency 按提交串行排队，cancel-in-progress: false + queue: max。
+concurrency:
+  group: push-check-linux-node-single-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  check-linux:
+    name: 推送检查 Linux Node 单架构 (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            goos: linux
+            goarch: amd64
+
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ghcr.io/dtapps/golang:latest
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+
+    steps:
+      # reusable workflow 被调用时，run 记录在调用方的工作流文件下，需从运行上下文解析
+      - name: 解析调用方工作流文件名
+        shell: bash
+        run: |
+          file=$(basename "${GITHUB_WORKFLOW_REF%%@*}")
+          echo "调用方工作流文件: $file"
+          echo "WORKFLOW_FILE=$file" >> "$GITHUB_ENV"
+      # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.3
+        with:
+          workflow_file: ${{ env.WORKFLOW_FILE }}
+          job_name: 推送检查 Linux Node 单架构 (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }})
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.goarch }}
+      - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+      - name: 检出模板仓库自身
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-templates
+          persist-credentials: false
+          sparse-checkout: |
+            actions/cache
+      - name: 缓存依赖
+        if: steps.dedup.outputs.skip != 'true'
+        uses: ./.ci-templates/actions/cache
+      - name: 安装 Node 依赖
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make deps-node
+      - name: 同步 Node 依赖 (确保环境一致)
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-node-install
+      - name: 检查 Node 安全漏洞 (仅高危阻断)
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-node-audit
+      - name: 检查 Node 过时依赖
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-node-outdated
+      - name: 检测 Node 未使用的依赖 (knip)
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-node-knip
+      - name: 运行 Node 单元测试
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-node-vitest
