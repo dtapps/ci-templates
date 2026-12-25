@@ -105,6 +105,13 @@ jobs:
             actions/cache
       - name: 缓存依赖
         uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'false' # 未运行 golangci-lint，不缓存分析缓存
+          pnpm: 'true' # pnpm store 缓存
+          npm: 'false' # 前端使用 pnpm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
       - name: 安装 Go 依赖
         shell: bash
         run: make deps-go
@@ -159,6 +166,13 @@ jobs:
             actions/cache
       - name: 缓存依赖
         uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'false' # 未运行 golangci-lint，不缓存分析缓存
+          pnpm: 'true' # pnpm store 缓存
+          npm: 'false' # 前端使用 pnpm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
       - name: 安装 Node 依赖
         shell: bash
         run: make deps-node

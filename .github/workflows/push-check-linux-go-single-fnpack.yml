@@ -74,6 +74,13 @@ jobs:
       - name: 缓存依赖
         if: steps.dedup.outputs.skip != 'true'
         uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'true' # golangci-lint 分析缓存
+          pnpm: 'false' # 未使用 pnpm，不缓存 pnpm store
+          npm: 'false' # 未使用 npm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
       - name: 安装 Go 依赖
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
