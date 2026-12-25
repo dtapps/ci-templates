@@ -43,6 +43,7 @@ jobs:
 
     env:
       LINT_PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64,windows/arm64
+      GO_BUILD_JOBS: 2
     steps:
       # reusable workflow 被调用时，run 记录在调用方的工作流文件下，需从运行上下文解析
       - name: 解析调用方工作流文件名
