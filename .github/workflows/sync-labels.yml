@@ -1,5 +1,6 @@
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
+# https://cli.github.com/manual/gh_label
 name: Sync Dependency Update Bot Labels
 
 on:
@@ -58,6 +59,9 @@ jobs:
           echo "📋 发现以下标签（已去重）："
           echo "$labels"
 
+          # 一次性拉取仓库现有标签，循环内只做本地比对，不再逐个调用 API
+          gh label list --json name,color,description --limit 1000 > "$label_json"
+
           # 为每个标签自动生成颜色和描述
           echo "$labels" | while IFS= read -r label; do
             [ -z "$label" ] && continue
@@ -77,10 +81,11 @@ jobs:
               desc="由 dependabot.yml / renovate.json5 自动同步"
             fi
 
+            # 从一次性拉取的列表中查找当前标签（gh label 没有 view 子命令）
+            cur_color=$(jq -r --arg n "$label" 'first(.[] | select(.name == $n)) | .color // ""' "$label_json")
+            cur_desc=$(jq -r --arg n "$label" 'first(.[] | select(.name == $n)) | .description // ""' "$label_json")
             # 存在则按需更新（颜色或描述不一致才调用 edit），不存在则创建
-            if gh label view "$label" --json color,description > "$label_json" 2>/dev/null; then
-              cur_color=$(jq -r '.color // ""' "$label_json")
-              cur_desc=$(jq -r '.description // ""' "$label_json")
+            if [ -n "$cur_color" ]; then
               if [ "$cur_color" = "$color" ] && [ "$cur_desc" = "$desc" ]; then
                 echo "⏭️ 无变化，跳过：$label"
               else
