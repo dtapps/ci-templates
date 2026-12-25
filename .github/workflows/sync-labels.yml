@@ -28,7 +28,8 @@ jobs:
           set -euo pipefail
 
           labels_file=$(mktemp)
-          trap 'rm -f "$labels_file"' EXIT
+          label_json=$(mktemp)
+          trap 'rm -f "$labels_file" "$label_json"' EXIT
 
           # Dependabot 标签（文件存在时）
           if [ -f .github/dependabot.yml ]; then
@@ -43,6 +44,8 @@ jobs:
           if [ -f .github/renovate.json5 ]; then
             echo '📄 读取 .github/renovate.json5'
             node -e 'const fs=require("fs");const s=fs.readFileSync(".github/renovate.json5","utf8").split("\n").filter(l=>!l.trim().startsWith("//")).join("\n").replace(/([{,]\s*)([A-Za-z_$][\w$]*)(\s*:)/g,"$1\"$2\"$3").replace(/,(\s*[}\]])/g,"$1");const c=JSON.parse(s);console.log([...(c.labels||[]),...(c.packageRules||[]).flatMap(r=>r.addLabels||[])].join("\n"))' >> "$labels_file"
+            # Renovate 存在时固定补充 rebase 标签（供 Renovate rebase 指令使用）
+            echo 'rebase' >> "$labels_file"
           fi
 
           # 跨两个文件统一去重：同名标签（如 dependencies/go/frontend）只创建一次
@@ -67,15 +70,27 @@ jobs:
               color="0${color:2:5}"
             fi
 
-            desc="Auto-synced from dependabot.yml / renovate.json5"
+            # 描述按标签来源区分：rebase 为 Renovate 场景固定补充，其余来自配置文件
+            if [ "$label" = "rebase" ]; then
+              desc="供 Renovate rebase 指令使用"
+            else
+              desc="由 dependabot.yml / renovate.json5 自动同步"
+            fi
 
-            # 创建或更新标签
-            gh label create "$label" \
-              --color "$color" \
-              --description "$desc" \
-              --force
-
-            echo "✅ 已创建/更新：$label (#$color)"
+            # 存在则按需更新（颜色或描述不一致才调用 edit），不存在则创建
+            if gh label view "$label" --json color,description > "$label_json" 2>/dev/null; then
+              cur_color=$(jq -r '.color // ""' "$label_json")
+              cur_desc=$(jq -r '.description // ""' "$label_json")
+              if [ "$cur_color" = "$color" ] && [ "$cur_desc" = "$desc" ]; then
+                echo "⏭️ 无变化，跳过：$label"
+              else
+                gh label edit "$label" --color "$color" --description "$desc"
+                echo "♻️ 已更新：$label (#$color)"
+              fi
+            else
+              gh label create "$label" --color "$color" --description "$desc"
+              echo "✅ 已创建：$label (#$color)"
+            fi
           done
 
           echo "🎉 所有标签同步完成！"
