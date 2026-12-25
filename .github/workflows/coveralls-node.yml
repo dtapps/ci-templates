@@ -1,0 +1,105 @@
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+# https://github.com/actions/cache
+# https://github.com/coverallsapp/github-action
+# https://github.com/dtapps/ci-dedup-action
+# https://github.com/dtapps/ci-templates
+name: Coveralls Node
+
+on:
+  workflow_call: # 供下游仓库以 reusable workflow 方式调用
+  # push:
+  #   branches: ['**']
+  # pull_request:
+  #   branches: ['**']
+
+permissions:
+  contents: read
+  packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # 去重 Action 查询历史 run / job 所需
+
+# CI 去重：同一提交在 push 与 pull_request 双触发下只跑一次。
+# 并发策略：同一提交串行排队，绝不取消「正在运行」的旧运行——被取消的运行没有成功记录可查。
+# group 必须用 PR 头提交：PR 事件下 github.sha 是临时合并提交，与 push 取值不同；
+# github.event.pull_request.head.sha || github.sha 才能让两种事件进同一组。
+# cancel-in-progress: false 表示新运行进入 pending 等待，而非抢占/取消 in-progress。
+# queue: max 让同一 group 最多保留 100 个 pending（默认 queue: single 只留 1 个，
+# 新的会顶掉旧的 pending），按进入等待的先后 FIFO 依次执行，仅队列满的溢出运行被取消。
+# 注意：queue: max 不能与 cancel-in-progress: true 组合，否则 workflow 校验失败。
+concurrency:
+  group: coveralls-node-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # 轻量检查 Job：只调用去重 Action，不 checkout、不编译。
+  ci_dedup_check_node:
+    name: 检查 CI 去重（Node）
+    runs-on: ubuntu-26.04
+    outputs:
+      skip: ${{ steps.dedup.outputs.skip }}
+      matched_run_id: ${{ steps.dedup.outputs.matched_run_id }}
+    steps:
+      # reusable workflow 被调用时，run 记录在调用方的工作流文件下，需从运行上下文解析
+      - name: 解析调用方工作流文件名
+        shell: bash
+        run: |
+          file=$(basename "${GITHUB_WORKFLOW_REF%%@*}")
+          echo "调用方工作流文件: $file"
+          echo "WORKFLOW_FILE=$file" >> "$GITHUB_ENV"
+      # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.2
+        with:
+          workflow_file: ${{ env.WORKFLOW_FILE }}
+          # 与下方 coverage-node Job 的名称一致（事件名会被 Action 归一化）
+          job_name: Node 覆盖率
+
+  coverage-node:
+    name: Node 覆盖率
+    needs: ci_dedup_check_node
+    if: needs.ci_dedup_check_node.outputs.skip != 'true'
+    runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/dtapps/golang:latest
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+    env:
+      COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+      # 工作流缓存规范（workflow-cache-spec）1.3.6
+      - name: 缓存依赖
+        uses: dtapps/ci-templates/actions/cache@v1.4.4
+      - name: 安装 Node 依赖
+        shell: bash
+        run: make deps-node
+      - name: 生成 Node 的测试覆盖率
+        shell: bash
+        run: make cover-node # 产出 frontend/coverage/lcov.info 或 cmd/frontend/coverage/lcov.info
+      - name: 检查 Node 的测试覆盖率
+        shell: bash
+        run: |
+          if [ -f cmd/frontend/coverage/lcov.info ]; then
+            echo "找到 Node 覆盖率报告文件: cmd/frontend/coverage/lcov.info"
+            echo "NODE_LCOV_PATH=./cmd/frontend/coverage/lcov.info" >> "$GITHUB_ENV"
+          elif [ -f frontend/coverage/lcov.info ]; then
+            echo "找到 Node 覆盖率报告文件: frontend/coverage/lcov.info"
+            echo "NODE_LCOV_PATH=./frontend/coverage/lcov.info" >> "$GITHUB_ENV"
+          else
+            echo "未找到 Node 覆盖率报告文件，跳过 Node 覆盖率上传"
+            echo "NODE_LCOV_PATH=" >> "$GITHUB_ENV"
+          fi
+      - name: 上传 Node 覆盖率到 Coveralls
+        continue-on-error: true
+        if: ${{ env.NODE_LCOV_PATH != '' }}
+        uses: coverallsapp/github-action@v2
+        with:
+          # renovate: datasource=github-tags depName=coverage-reporter packageName=coverallsapp/coverage-reporter versioning=semver
+          coverage-reporter-version: 'v0.6.22'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path-to-lcov: ${{ env.NODE_LCOV_PATH }}
+          flag-name: node
