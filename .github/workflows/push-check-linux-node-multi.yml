@@ -1,7 +1,7 @@
 # https://github.com/actions/runner-images
 # https://github.com/actions/checkout
-# https://github.com/actions/cache
-# https://github.com/dtapps/golang
+# https://github.com/dtapps/ci-dedup-action
+# https://github.com/dtapps/ci-templates
 name: 推送检查 Linux Node 双架构
 
 on:

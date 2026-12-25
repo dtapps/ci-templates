@@ -1,0 +1,98 @@
+# https://docs.cnb.cool/zh/build/build-node.html
+# https://docs.cnb.cool/zh/build/internal-steps/testing/coverage.html
+
+.trigger_push_coverage_go_fnpack: &trigger_push_coverage_go_fnpack
+  name: Go 单元测试覆盖率（全量红线，fnpack 镜像）
+  runner:
+    tags: cnb:arch:amd64
+  docker:
+    image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
+    # 工作流缓存规范（workflow-cache-spec）1.3.6
+    volumes:
+      - /go/pkg/mod:copy-on-write # Go 模块缓存，只挂 pkg/mod，避免覆盖镜像内预装的 /go/bin 工具
+      - /root/.cache/go-build:copy-on-write # Go 构建缓存，加速编译
+  env:
+    GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
+  stages:
+    - name: 安装 Go 依赖
+      script: make deps-go
+    - name: 生成 Go 的测试覆盖率
+      script: make cover-go # 产出 coverage.out
+    - name: 检查 Go 的测试覆盖率
+      script: |
+        if [ -f coverage.out ]; then
+          echo "找到 Go 覆盖率报告文件: coverage.out"
+          echo "##[set-output COVERAGE_PATTERN=coverage.out]"
+        else
+          echo "未找到 Go 覆盖率报告文件，跳过 Go 覆盖率上报"
+        fi
+      exports:
+        COVERAGE_PATTERN: COVERAGE_PATTERN
+    - name: 上报覆盖率（全量红线）
+      if: '[ -n "$COVERAGE_PATTERN" ]'
+      type: testing:coverage
+      options:
+        key: go # 覆盖率数据 key 值，用于区分不同类型的覆盖率数据， 例如 frontend、backend 等。如果仓库仅包含一种覆盖率数据，则可以忽略此参数。
+        name: Go Coverage # 覆盖率数据名称，用于展示在徽章中， 和覆盖率数据 key 一一对应，key 不存在时，name 将被忽略。
+        pattern: 'coverage.out' # Glob 格式，指定覆盖率报告文件位置，相对于当前工作目录。 缺省时，将尝试查找当前目录（包括子目录）下的以下文件： coverage.json、jacoco*.xml、lcov.info、*.lcov。
+        # lines: 10 # 指定全量覆盖率红线，判断如果全量覆盖率百分比小于该值，阻断工作流退出流水线。
+        lang: go # 当覆盖率结果报告目标格式为 golang 时， 请指定此参数为 go，否则会出现计算误差。其他情况可忽略该参数
+        breakIfNoCoverage: false # 未找到报告文件时是否抛错终止
+      exports:
+        lines: COVERAGE_LINES # 代码行覆盖率，例如 100，计算出错时值为 NA
+        diff_pct: COVERAGE_DIFF_PCT # 代码增量行覆盖率，例如 100，计算出错时值为 NA
+    - name: 输出覆盖率
+      if: '[ -n "$COVERAGE_PATTERN" ]'
+      script: 'echo "Go 覆盖率: 行覆盖率=$COVERAGE_LINES 增量行覆盖率=$COVERAGE_DIFF_PCT"'
+# Node 单元测试覆盖率（全量红线）。
+.trigger_push_coverage_node_fnpack: &trigger_push_coverage_node_fnpack
+  name: Node 单元测试覆盖率（全量红线，fnpack 镜像）
+  runner:
+    tags: cnb:arch:amd64
+  docker:
+    image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
+    # 工作流缓存规范（workflow-cache-spec）1.3.6
+    volumes:
+      - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储，加速 Node 依赖安装
+  env:
+    GIT_SHIM_SAFE_DIRECTORY: 'true'
+    GOTOOLCHAIN: auto
+  stages:
+    - name: 安装 Node 依赖
+      script: make deps-node
+    - name: 生成 Node 的测试覆盖率
+      script: make cover-node # 产出 frontend/coverage/lcov.info 或 cmd/frontend/coverage/lcov.info
+    - name: 检查 Node 的测试覆盖率
+      script: |
+        if [ -f cmd/frontend/coverage/lcov.info ]; then
+          echo "找到 Node 覆盖率报告文件: cmd/frontend/coverage/lcov.info"
+          echo "##[set-output COVERAGE_PATTERN=cmd/frontend/coverage/lcov.info]"
+        elif [ -f frontend/coverage/lcov.info ]; then
+          echo "找到 Node 覆盖率报告文件: frontend/coverage/lcov.info"
+          echo "##[set-output COVERAGE_PATTERN=frontend/coverage/lcov.info]"
+        else
+          echo "未找到 Node 覆盖率报告文件，跳过 Node 覆盖率上报"
+        fi
+      exports:
+        COVERAGE_PATTERN: COVERAGE_PATTERN
+    - name: 上报覆盖率（全量红线）
+      if: '[ -n "$COVERAGE_PATTERN" ]'
+      type: testing:coverage
+      options:
+        key: node # 覆盖率数据 key 值，用于区分不同类型的覆盖率数据， 例如 frontend、backend 等。如果仓库仅包含一种覆盖率数据，则可以忽略此参数。
+        name: Node Coverage # 覆盖率数据名称，用于展示在徽章中， 和覆盖率数据 key 一一对应，key 不存在时，name 将被忽略。
+        pattern: $COVERAGE_PATTERN # 覆盖率报告文件位置，由「检查覆盖率报告位置」步骤导出
+        # lines: 90 # 指定全量覆盖率红线，判断如果全量覆盖率百分比小于该值，阻断工作流退出流水线。
+        breakIfNoCoverage: false # 未找到报告文件时是否抛错终止
+      exports:
+        lines: NODE_COVERAGE_LINES # 代码行覆盖率，例如 100，计算出错时值为 NA
+        diff_pct: NODE_COVERAGE_DIFF_PCT # 代码增量行覆盖率，例如 100，计算出错时值为 NA
+    - name: 输出覆盖率
+      if: '[ -n "$COVERAGE_PATTERN" ]'
+      script: 'echo "Node 覆盖率: 行覆盖率=$NODE_COVERAGE_LINES 增量行覆盖率=$NODE_COVERAGE_DIFF_PCT"'
+
+'**':
+  push:
+    - *trigger_push_coverage_go_fnpack
+    - *trigger_push_coverage_node_fnpack
