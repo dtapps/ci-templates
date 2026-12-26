@@ -203,7 +203,7 @@ jobs:
       contents: write
       id-token: write
     container:
-      image: ghcr.io/dtapps/golang:latest
+      image: ghcr.io/dtapps/node:26.15.1
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
     env:

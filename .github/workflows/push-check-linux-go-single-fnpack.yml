@@ -6,10 +6,21 @@ name: 推送检查 Linux Go 单架构（fnpack 镜像）
 
 on:
   workflow_call: # 供下游仓库以 reusable workflow 方式调用
-  # push:
-  #   branches: ['**']
-  # pull_request:
-  #   branches: ['**']
+    inputs:
+      pre-script:
+        description: '调用方前置脚本路径（相对仓库根，bash 脚本），存在时在执行检查前运行'
+        required: false
+        type: string
+        default: ''
+      post-script:
+        description: '调用方后置脚本路径（相对仓库根，bash 脚本），存在时在执行检查后运行'
+        required: false
+        type: string
+        default: ''
+        # push:
+        #   branches: ['**']
+        # pull_request:
+        #   branches: ['**']
 
 permissions:
   contents: read # 检出调用方代码与模板仓库自身所需
@@ -61,6 +72,18 @@ jobs:
       - name: 检出代码
         if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v7
+      - name: 执行调用方前置脚本
+        if: steps.dedup.outputs.skip != 'true' && inputs.pre-script != ''
+        shell: bash
+        env:
+          PRE_SCRIPT: ${{ inputs.pre-script }}
+        run: |
+          if [ -f "$PRE_SCRIPT" ]; then
+            echo "执行调用方前置脚本: $PRE_SCRIPT"
+            bash "$PRE_SCRIPT"
+          else
+            echo "::warning::调用方前置脚本不存在，跳过: $PRE_SCRIPT"
+          fi
       - name: 检出模板仓库自身
         if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v7
@@ -118,4 +141,16 @@ jobs:
             make check-generate
           else
             echo "Makefile 无 check-generate 目标，跳过"
+          fi
+      - name: 执行调用方后置脚本
+        if: steps.dedup.outputs.skip != 'true' && inputs.post-script != ''
+        shell: bash
+        env:
+          POST_SCRIPT: ${{ inputs.post-script }}
+        run: |
+          if [ -f "$POST_SCRIPT" ]; then
+            echo "执行调用方后置脚本: $POST_SCRIPT"
+            bash "$POST_SCRIPT"
+          else
+            echo "::warning::调用方后置脚本不存在，跳过: $POST_SCRIPT"
           fi

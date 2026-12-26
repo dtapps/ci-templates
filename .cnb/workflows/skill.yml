@@ -425,7 +425,7 @@
     runner:
       tags: cnb:arch:amd64
     docker:
-      image: docker.cnb.cool/dtapp/node/skill:26.14.0
+      image: docker.cnb.cool/dtapp/node:26.14.0
     stages:
       - *await_version_gate
       # 候选目录由脚本自动发现 skills/*/SKILL.md；清单写进工作区文件，布尔值导出给后续 if。

@@ -70,10 +70,6 @@ jobs:
   # 独立版本门禁：解析 Tag、校验与 Git Tag 的一致性；失败时下游 job 全部不执行。
   version-gate:
     runs-on: ubuntu-26.04
-    container:
-      image: ghcr.io/dtapps/golang:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
     permissions:
       contents: read
     outputs:
@@ -206,7 +202,7 @@ jobs:
     needs: version-gate
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dtapps/golang:latest
+      image: ghcr.io/dtapps/node:26.15.1
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
     # 解析出的版本号来自 version-gate，传给下面的 publish-npm（workflow_call），
@@ -486,10 +482,6 @@ jobs:
     if: needs.version-gate.outputs.exists != 'true'
     continue-on-error: true
     runs-on: ubuntu-26.04
-    container:
-      image: ghcr.io/dtapps/golang:latest
-      env:
-        GIT_SHIM_SAFE_DIRECTORY: 'true'
     permissions:
       contents: read
       discussions: write
