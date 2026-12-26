@@ -124,7 +124,7 @@ jobs:
         uses: sqlc-dev/setup-sqlc@v5
         with:
           # renovate: datasource=github-releases depName=sqlc packageName=sqlc-dev/sqlc
-          sqlc-version: '1.31.1'
+          sqlc-version: '1.32.0'
       - name: 安装 ent
         if: steps.dedup.outputs.skip != 'true'
         uses: ./.ci-templates/actions/ent
