@@ -85,7 +85,7 @@ jobs:
     if: needs.ci_dedup_check_go.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dtapps/golang/wails3:latest
+      image: ghcr.io/dtapps/golang/wails3:1.28rc1t
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
         GOTOOLCHAIN: auto
@@ -158,7 +158,7 @@ jobs:
     if: needs.ci_dedup_check_node.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dtapps/golang/wails3:latest
+      image: ghcr.io/dtapps/golang/wails3:1.28rc1t
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
         GOTOOLCHAIN: auto

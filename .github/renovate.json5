@@ -43,6 +43,17 @@
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?",
       ],
     },
+    {
+      customType: "regex",
+      managerFilePatterns: [
+        "/^[^/]+\\.ya?ml$/",
+        "/^\\.cnb\\/workflows\\/.+\\.ya?ml$/",
+      ],
+      matchStrings: [
+        "(?:^|\\r?\\n)[ \\t]*image:[ \\t]*(?<depName>[^\\s:#]+):(?<currentValue>[^\\s#]+)",
+      ],
+      datasourceTemplate: "docker",
+    },
   ],
   // 依赖更新 PR 一律人工确认后合并。
   automerge: false,
@@ -95,6 +106,24 @@
       matchManagers: ["custom.regex"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "自定义 Action 工具版本（非 major）",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchFileNames: [
+        "/^[^/]+\\.ya?ml$/",
+        "/^\\.cnb\\/workflows\\/.+\\.ya?ml$/",
+      ],
+      addLabels: ["docker"],
+      minimumReleaseAge: "0 days",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchFileNames: [
+        "/^[^/]+\\.ya?ml$/",
+        "/^\\.cnb\\/workflows\\/.+\\.ya?ml$/",
+      ],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      groupName: "CNB Docker 镜像（非 major）",
     },
   ],
 }

@@ -61,7 +61,7 @@ jobs:
     if: needs.ci_dedup_check_go.outputs.skip != 'true'
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dtapps/golang/fnpack:latest
+      image: ghcr.io/dtapps/golang/fnpack:1.28rc1
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
         GOTOOLCHAIN: auto

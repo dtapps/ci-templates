@@ -6,7 +6,7 @@
   runner:
     tags: cnb:arch:amd64
   docker:
-    image: docker.cnb.cool/dtapp/golang/fnpack:latest # 统一使用预构建的 CI 环境镜像
+    image: docker.cnb.cool/dtapp/golang/fnpack:1.28rc1 # 统一使用预构建的 CI 环境镜像
     # 工作流缓存规范（workflow-cache-spec）1.3.6
     volumes:
       - /root/.local/share/pnpm/store:copy-on-write # pnpm 全局存储，加速 Node 依赖安装

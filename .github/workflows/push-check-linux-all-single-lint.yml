@@ -47,7 +47,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     container:
-      image: ghcr.io/dtapps/golang:latest
+      image: ghcr.io/dtapps/golang:1.28rc1
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
         GOTOOLCHAIN: auto
