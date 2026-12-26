@@ -1,0 +1,51 @@
+name: 'Ent'
+description: '安装 ent CLI（entgo.io/ent，setup）'
+author: 'dtapps'
+
+inputs:
+  mode:
+    description: '运行模式，目前仅支持 setup'
+    required: false
+    default: 'setup'
+  version:
+    description: 'ent 版本，默认 latest'
+    required: false
+    default: 'latest'
+  go-version-file:
+    description: 'Go 模块版本文件（如 go.mod）；指定时从中读取 entgo.io/ent 版本，覆盖 version'
+    required: false
+    default: ''
+
+outputs:
+  version:
+    description: 'ent 实际版本'
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: 'ent 可执行文件路径'
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: 校验运行模式
+      shell: sh
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          setup) ;;
+          *)
+            echo "::error::不支持的 mode: $MODE（目前仅支持 setup）"
+            exit 2
+            ;;
+        esac
+        echo "使用模式: $MODE"
+
+    - name: 安装 ent
+      id: install
+      shell: sh
+      env:
+        VERSION: ${{ inputs.version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        RUNNER_OS: ${{ runner.os }}
+      run: sh "$GITHUB_ACTION_PATH/scripts/install.sh"

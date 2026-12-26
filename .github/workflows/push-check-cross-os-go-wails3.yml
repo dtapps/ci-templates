@@ -1,0 +1,331 @@
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+# https://github.com/actions/setup-go
+# https://github.com/golangci/golangci-lint-action
+# https://github.com/sqlc-dev/setup-sqlc
+# https://github.com/go-task/setup-task
+# https://github.com/dtapps/ci-dedup-action
+# https://github.com/dtapps/ci-templates
+name: 推送检查全系统 Go（wails3 镜像）
+
+on:
+  workflow_call: # 供下游仓库以 reusable workflow 方式调用
+  # push:
+  #   branches: ['**']
+  # pull_request:
+  #   branches: ['**']
+
+permissions:
+  contents: read # 检出调用方代码与模板仓库自身所需
+  packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+  actions: read # 去重 Action 查询历史 run / job 所需
+
+# CI 去重：同一提交在 push 与 pull_request 双触发下只跑一次。
+# concurrency 按提交串行排队，cancel-in-progress: false + queue: max。
+concurrency:
+  group: push-check-cross-os-go-wails3-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  check:
+    name: 推送检查全系统 Go (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }}, wails3 镜像)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            goos: darwin
+            goarch: arm64
+          - os: macos-26-intel
+            goos: darwin
+            goarch: amd64
+          - os: windows-2025
+            goos: windows
+            goarch: amd64
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      # reusable workflow 被调用时，run 记录在调用方的工作流文件下，需从运行上下文解析
+      - name: 解析调用方工作流文件名
+        shell: bash
+        run: |
+          file=$(basename "${GITHUB_WORKFLOW_REF%%@*}")
+          echo "调用方工作流文件: $file"
+          echo "WORKFLOW_FILE=$file" >> "$GITHUB_ENV"
+      # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.3
+        with:
+          workflow_file: ${{ env.WORKFLOW_FILE }}
+          job_name: 推送检查全系统 Go (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }}, wails3 镜像)
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.goarch }}
+      - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+      - name: 检出模板仓库自身
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-templates
+          persist-credentials: false
+          sparse-checkout: |
+            actions/cache
+            actions/wails3
+            actions/ent
+      - name: 安装 Go
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      # 安装 wails3 CLI + wails3-wake-cli，并导出 WAILS_EXP_USE_WAKE=1；Go 由上面的 setup-go 提供。
+      - name: 安装 Wails3
+        if: steps.dedup.outputs.skip != 'true'
+        uses: ./.ci-templates/actions/wails3
+        with:
+          # renovate: datasource=github-tags depName=wails3 packageName=wailsapp/wails versioning=semver
+          version: 'v3.2.0'
+          wake: 'true'
+      - name: 安装 golangci-lint
+        if: steps.dedup.outputs.skip != 'true'
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: 'v2.16.0'
+          install-only: true
+          skip-cache: true
+      - name: 安装 sqlc
+        if: steps.dedup.outputs.skip != 'true'
+        uses: sqlc-dev/setup-sqlc@v5
+        with:
+          # renovate: datasource=github-releases depName=sqlc packageName=sqlc-dev/sqlc
+          sqlc-version: '1.31.1'
+      - name: 安装 ent
+        if: steps.dedup.outputs.skip != 'true'
+        uses: ./.ci-templates/actions/ent
+        with:
+          # renovate: datasource=go depName=ent packageName=entgo.io/ent
+          version: 'v0.14.6'
+      - name: 安装 Task
+        if: steps.dedup.outputs.skip != 'true'
+        uses: go-task/setup-task@v2
+        with:
+          # renovate: datasource=github-releases depName=task packageName=go-task/task
+          version: 3.55.0
+      - name: 缓存依赖
+        if: steps.dedup.outputs.skip != 'true'
+        uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'true' # golangci-lint 分析缓存
+          pnpm: 'false' # 未使用 pnpm，不缓存 pnpm store
+          npm: 'false' # 前端使用 pnpm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
+      - name: 安装 Go 依赖
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make deps-go
+      - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: mkdir -p frontend/dist && touch frontend/dist/index.html
+      # - name: 运行 Go 静态检查
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-vet
+      - name: 运行 Go 构建检查
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-build
+      - name: 运行 Go lint 扫描
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-lint
+      # - name: 运行 Go fix 问题
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-fix
+      - name: 运行 Go 单元测试
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-test
+      - name: 运行 Go 依赖漏洞检查
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-vuln
+
+  check-linux:
+    name: 推送检查全系统 Go (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }}, wails3 镜像)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-26.04-arm
+            goos: linux
+            goarch: arm64
+
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ghcr.io/dtapps/golang/wails3:latest
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+
+    steps:
+      # reusable workflow 被调用时，run 记录在调用方的工作流文件下，需从运行上下文解析
+      - name: 解析调用方工作流文件名
+        shell: bash
+        run: |
+          file=$(basename "${GITHUB_WORKFLOW_REF%%@*}")
+          echo "调用方工作流文件: $file"
+          echo "WORKFLOW_FILE=$file" >> "$GITHUB_ENV"
+      # GitHub CI 去重 Action 使用（github-ci-dedup-action-use）1.0.2
+      - name: 检查 CI 去重
+        id: dedup
+        uses: dtapps/ci-dedup-action@v1.0.3
+        with:
+          workflow_file: ${{ env.WORKFLOW_FILE }}
+          job_name: 推送检查全系统 Go (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }}, wails3 镜像)
+          os: ${{ matrix.os }}
+          arch: ${{ matrix.goarch }}
+      - name: 检出代码
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+      - name: 检出模板仓库自身
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-templates
+          persist-credentials: false
+          sparse-checkout: |
+            actions/cache
+      - name: 缓存依赖
+        if: steps.dedup.outputs.skip != 'true'
+        uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'true' # golangci-lint 分析缓存
+          pnpm: 'false' # 未使用 pnpm，不缓存 pnpm store
+          npm: 'false' # 未使用 npm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
+      - name: 安装 Go 依赖
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make deps-go
+      - name: 创建 frontend/dist 占位（供 //go:embed 解析）
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: mkdir -p frontend/dist && touch frontend/dist/index.html
+      # - name: 运行 Go 静态检查
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-vet
+      - name: 运行 Go 构建检查
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-build
+      - name: 运行 Go lint 扫描
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-lint
+      # - name: 运行 Go fix 问题
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-fix
+      - name: 运行 Go 单元测试
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-test
+      - name: 运行 Go 依赖漏洞检查
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: make check-go-vuln
+
+  check-result:
+    name: Check Result
+    if: always()
+    needs:
+      - check
+      - check-linux
+    runs-on: ubuntu-26.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MATRIX_RESULT: ${{ needs.check.result }}
+      LINUX_RESULT: ${{ needs.check-linux.result }}
+    steps:
+      - name: 汇总检查结果
+        shell: bash
+        run: |
+          echo "Windows/macOS: ${MATRIX_RESULT}"
+          echo "Linux: ${LINUX_RESULT}"
+
+          if [[ "${MATRIX_RESULT}" == "failure" || "${LINUX_RESULT}" == "failure" ]]; then
+            echo "::error::存在平台检查失败：Windows/macOS=${MATRIX_RESULT}, Linux=${LINUX_RESULT}"
+            exit 1
+          fi
+
+          if [[ "${MATRIX_RESULT}" == "success" && "${LINUX_RESULT}" == "success" ]]; then
+            echo "全部检查通过"
+            exit 0
+          fi
+
+          if [[ ( "${MATRIX_RESULT}" != "cancelled" && "${MATRIX_RESULT}" != "abandoned" ) || "${LINUX_RESULT}" != "success" ]]; then
+            echo "::error::存在无法放行的检查结果：Windows/macOS=${MATRIX_RESULT}, Linux=${LINUX_RESULT}"
+            exit 1
+          fi
+
+          jobs_json="$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100")" || {
+            echo "::error::无法获取 Job 列表，无法确认取消原因"
+            exit 1
+          }
+
+          logs_zip="$(mktemp)"
+          if ! gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/logs" > "${logs_zip}"; then
+            echo "::error::无法获取运行日志，无法确认取消原因"
+            exit 1
+          fi
+          log_text="$(unzip -p "${logs_zip}")" || {
+            echo "::error::无法解压运行日志，无法确认取消原因"
+            exit 1
+          }
+          if printf '%s' "${log_text}" | grep -Fq 'The run was canceled by @'; then
+            echo "::error::检测到用户手动取消标记，汇总失败"
+            exit 1
+          fi
+
+          unexpected="$(printf '%s' "${jobs_json}" | jq -r '
+            .jobs
+            | map(select(.status == "completed" and (.conclusion // "") != "success"))
+            | map(select(
+                ((.conclusion != "cancelled") and (.conclusion != "abandoned"))
+                or ((.labels // []) | any(.[]; startswith("macos") or startswith("windows")) | not)
+                or ((.steps | length) > 0)
+                or ((.runner_name // "") != "")
+                or ((.started_at // "") != "" and (.started_at != .created_at))
+              ) | .name)
+            | .[]
+          ')" || {
+            echo "::error::无法解析 Job 列表，无法确认取消原因"
+            exit 1
+          }
+          if [[ -n "${unexpected}" ]]; then
+            echo "::error::以下 Job 不符合「Windows/macOS 排队期间自动取消」，汇总失败："
+            echo "${unexpected}"
+            exit 1
+          fi
+
+          echo "仅 Windows/macOS 排队期间被 GitHub 自动取消，且无手动取消标记，汇总按成功处理"

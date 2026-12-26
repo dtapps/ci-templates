@@ -88,6 +88,10 @@ jobs:
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make deps-go
+      # - name: 运行 Go 静态检查
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-vet
       - name: 运行 Go 构建检查
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
@@ -96,6 +100,10 @@ jobs:
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-lint
+      # - name: 运行 Go fix 问题
+      #   if: steps.dedup.outputs.skip != 'true'
+      #   shell: bash
+      #   run: make check-go-fix
       - name: 运行 Go 单元测试
         if: steps.dedup.outputs.skip != 'true'
         shell: bash

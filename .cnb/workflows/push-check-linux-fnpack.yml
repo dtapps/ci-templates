@@ -18,8 +18,6 @@
   stages:
     - name: 安装 Go 依赖
       script: make deps-go
-    - name: 安装 Node 依赖
-      script: make deps-node
     # - name: 运行 Go 静态检查
     #   script: make check-go-vet
     - name: 运行 Go 构建检查
@@ -32,6 +30,8 @@
       script: make check-go-test
     - name: 运行 Go 依赖漏洞检查
       script: make check-go-vuln
+    - name: 安装 Node 依赖
+      script: make deps-node
     - name: 同步 Node 依赖 (确保环境一致)
       script: make check-node-install
     - name: 检查 Node 安全漏洞 (仅高危阻断)
@@ -61,8 +61,6 @@
   stages:
     - name: 安装 Go 依赖
       script: make deps-go
-    - name: 安装 Node 依赖
-      script: make deps-node
     # - name: 运行 Go 静态检查
     #   script: make check-go-vet
     - name: 运行 Go 构建检查
@@ -75,6 +73,8 @@
       script: make check-go-test
     - name: 运行 Go 依赖漏洞检查
       script: make check-go-vuln
+    - name: 安装 Node 依赖
+      script: make deps-node
     - name: 同步 Node 依赖 (确保环境一致)
       script: make check-node-install
     - name: 检查 Node 安全漏洞 (仅高危阻断)
