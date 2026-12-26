@@ -222,7 +222,7 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     container:
-      image: ghcr.io/dtapps/golang/wails3:1.28rc1t
+      image: ghcr.io/dtapps/golang/wails3:1.28rc1
       env:
         GIT_SHIM_SAFE_DIRECTORY: 'true'
         GOTOOLCHAIN: auto
