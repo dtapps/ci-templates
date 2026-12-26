@@ -161,6 +161,16 @@ jobs:
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vuln
+      - name: 检查生成代码
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: |
+          db="$(make -qp 2>/dev/null || true)"
+          if printf '%s\n' "$db" | grep -E '^check-generate:' >/dev/null; then
+            make check-generate
+          else
+            echo "Makefile 无 check-generate 目标，跳过"
+          fi
 
   check-linux:
     name: 推送检查全系统 Go (${{ matrix.os }}, ${{ matrix.goarch }}, ${{ github.event_name }}, wails3 镜像)
@@ -254,6 +264,16 @@ jobs:
         if: steps.dedup.outputs.skip != 'true'
         shell: bash
         run: make check-go-vuln
+      - name: 检查生成代码
+        if: steps.dedup.outputs.skip != 'true'
+        shell: bash
+        run: |
+          db="$(make -qp 2>/dev/null || true)"
+          if printf '%s\n' "$db" | grep -E '^check-generate:' >/dev/null; then
+            make check-generate
+          else
+            echo "Makefile 无 check-generate 目标，跳过"
+          fi
 
   check-result:
     name: Check Result

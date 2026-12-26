@@ -27,6 +27,14 @@
       script: make check-node-knip
     - name: 运行 Node 单元测试
       script: make check-node-vitest
+    - name: 检查生成代码
+      script: |
+        db="$(make -qp 2>/dev/null || true)"
+        if printf '%s\n' "$db" | grep -E '^check-generate:' >/dev/null; then
+          make check-generate
+        else
+          echo "Makefile 无 check-generate 目标，跳过"
+        fi
 
 '**':
   push:

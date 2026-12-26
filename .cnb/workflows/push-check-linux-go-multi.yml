@@ -29,6 +29,14 @@
       script: make check-go-test
     - name: 运行 Go 依赖漏洞检查
       script: make check-go-vuln
+    - name: 检查生成代码
+      script: |
+        db="$(make -qp 2>/dev/null || true)"
+        if printf '%s\n' "$db" | grep -E '^check-generate:' >/dev/null; then
+          make check-generate
+        else
+          echo "Makefile 无 check-generate 目标，跳过"
+        fi
 
 .trigger_push_check_linux_go_multi_arm64: &trigger_push_check_linux_go_multi_arm64
   name: 推送检查 Linux Go 双架构 (arm64)
@@ -59,6 +67,14 @@
       script: make check-go-test
     - name: 运行 Go 依赖漏洞检查
       script: make check-go-vuln
+    - name: 检查生成代码
+      script: |
+        db="$(make -qp 2>/dev/null || true)"
+        if printf '%s\n' "$db" | grep -E '^check-generate:' >/dev/null; then
+          make check-generate
+        else
+          echo "Makefile 无 check-generate 目标，跳过"
+        fi
 
 '**':
   push:
