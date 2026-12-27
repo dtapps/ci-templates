@@ -1,0 +1,304 @@
+name: 发布 Skill
+
+# 由 release-* 仓库通过 workflow_call 调用并传入版本号；本工作流只发布 Skill 到各 Skill 平台。
+# 仓库差异（PLUGIN_*）定义在调用方的 .github/plugin.yml。
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: '要发布的版本，例如 v1.0.0'
+        required: true
+        type: string
+    secrets:
+      SKILLHUB_TOKEN:
+        description: 'SkillHub 发布 Token；未提供时跳过发布 SkillHub'
+        required: false
+      CLAWHUB_TOKEN:
+        description: 'ClawHub 发布 Token；未提供时跳过发布 ClawHub'
+        required: false
+      SECURE_SKILLS_TOKEN:
+        description: 'Secure Skills 发布 Token；未提供时跳过发布 Secure Skills'
+        required: false
+
+permissions:
+  contents: read # 检出代码所需；发布到 SkillHub / ClawHub / Secure Skills 用各自 secrets，不写 GitHub
+
+jobs:
+  plugin-config:
+    name: 读取仓库配置
+    runs-on: ubuntu-26.04
+    outputs:
+      skill_dir: ${{ steps.load.outputs.PLUGIN_SKILL_DIR }}
+    steps:
+      - name: 检出配置
+        uses: actions/checkout@v7
+        with:
+          # 只拉 .github 目录，plugin-config 任务只需要读取 .github/plugin.yml
+          sparse-checkout: .github
+      # .github/plugin.yml 只有平铺的 KEY: VALUE；忽略空行与整行注释，去掉值两侧空白和单双引号。
+      - name: 解析仓库配置
+        id: load
+        run: |
+          set -eu
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              ''|'#'*) continue ;;
+            esac
+            key="${line%%:*}"
+            value="${line#*:}"
+            value="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]\$//")"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"
+          done < .github/plugin.yml
+
+  # 解析版本号；不校验版本号与 Tag，Tag 由 release.yml 创建或已存在于仓库。
+  version-gate:
+    name: 解析发布版本
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+    env:
+      TAG_INPUT: ${{ inputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 解析版本号
+        id: version
+        uses: dtapps/release-version-action@main
+        with:
+          mode: parse
+          version: ${{ env.TAG_INPUT }}
+          default_nightly: true
+          fetch_tags: true
+
+  # 用仓库内脚本找出 SKILL_DIR 相比上一个 Tag 有更新的 Skill，避免每次发版都重复发布未变化的 Skill。
+  skill-diff:
+    name: 检查 Skill 是否有更新
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate]
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      skills: ${{ steps.diff.outputs.skills }}
+    env:
+      SKILL_DIR: ${{ needs['plugin-config'].outputs.skill_dir }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0 # 需要完整 Tag 历史来对比上一个 Tag
+      # stdout 只输出需要发布的 Skill 目录（空格分隔），诊断信息走 stderr。
+      - name: 对比上一个 Tag
+        id: diff
+        env:
+          TAG: ${{ needs['version-gate'].outputs.tag }}
+        run: |
+          skills="$(bash scripts/ci/changed-skills.sh --tag "$TAG" --space "$SKILL_DIR")"
+          if [ -n "$skills" ]; then
+            changed=true
+          else
+            changed=false
+          fi
+          {
+            echo "changed=$changed"
+            echo "skills=$skills"
+          } >> "$GITHUB_OUTPUT"
+
+  # 三个发布平台的 Token 合并成一次检查，供下游 job 用 if 跳过。
+  publish-config:
+    name: 检查发布平台 Token
+    runs-on: ubuntu-26.04
+    needs: [skill-diff]
+    outputs:
+      skillhub: ${{ steps.check.outputs.skillhub }}
+      clawhub: ${{ steps.check.outputs.clawhub }}
+      secure_skills: ${{ steps.check.outputs.secure_skills }}
+    steps:
+      - name: 检查 Token
+        id: check
+        env:
+          SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+          SECURE_SKILLS_TOKEN: ${{ secrets.SECURE_SKILLS_TOKEN }}
+          SKILL_CHANGED: ${{ needs.skill-diff.outputs.changed }}
+        run: |
+          [ -n "$SKILLHUB_TOKEN" ] && [ "$SKILL_CHANGED" = "true" ] && echo "skillhub=true" >> "$GITHUB_OUTPUT" || echo "skillhub=false" >> "$GITHUB_OUTPUT"
+          [ -n "$CLAWHUB_TOKEN" ] && [ "$SKILL_CHANGED" = "true" ] && echo "clawhub=true" >> "$GITHUB_OUTPUT" || echo "clawhub=false" >> "$GITHUB_OUTPUT"
+          [ -n "$SECURE_SKILLS_TOKEN" ] && [ "$SKILL_CHANGED" = "true" ] && echo "secure_skills=true" >> "$GITHUB_OUTPUT" || echo "secure_skills=false" >> "$GITHUB_OUTPUT"
+
+  skillhub:
+    name: 发布 SkillHub
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate, publish-config, skill-diff]
+    if: needs['publish-config'].outputs.skillhub == 'true'
+    permissions:
+      contents: read
+    # 三个 Skill 发布 CLI（skillhub / clawhub / secure-skills）已预装在该镜像中。
+    container:
+      image: ghcr.io/dtapps/node/skill:26.15.1
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      PUBLISH_MAX_RETRIES: '10'
+      SKILLHUB_HOST: https://api.skillhub.cn
+      SKILLS: ${{ needs['skill-diff'].outputs.skills }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
+      - name: 同步 CI 模板脚本
+        uses: dtapps/ci-templates@main
+        with:
+          with: skill
+      # version 是去掉 v 前缀的包版本号，用仓库内脚本写入各 Skill 的 SKILL.md frontmatter。
+      - name: 同步 Skill 版本
+        run: |
+          for skill_dir in $SKILLS; do
+            bash scripts/ci/sync-skill-version.sh "$VERSION" "$skill_dir"
+          done
+      - name: 登录 SkillHub
+        env:
+          SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
+        run: |
+          skillhub login --key "$SKILLHUB_TOKEN" --host "$SKILLHUB_HOST"
+          skillhub auth whoami
+      - name: 预检 Skill
+        run: |
+          for skill_dir in $SKILLS; do
+            skillhub publish "$skill_dir" --dry-run
+          done
+      # 重试逻辑在脚本里：每个 Skill 失败后最多重试 PUBLISH_MAX_RETRIES 次，用完仍失败则以非 0 退出，作业随之失败。
+      - name: 发布 Skill
+        run: |
+          for skill_dir in $SKILLS; do
+            bash scripts/ci/publish-skillhub.sh "$skill_dir" "$PUBLISH_MAX_RETRIES"
+          done
+
+  clawhub:
+    name: 发布 ClawHub
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate, publish-config, skill-diff]
+    if: needs['publish-config'].outputs.clawhub == 'true'
+    permissions:
+      contents: read
+    # 三个 Skill 发布 CLI（skillhub / clawhub / secure-skills）已预装在该镜像中。
+    container:
+      image: ghcr.io/dtapps/node/skill:26.15.1
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      PUBLISH_MAX_RETRIES: '10'
+      SKILL_TAGS: ${{ needs['version-gate'].outputs.channel == 'stable' && 'latest' || needs['version-gate'].outputs.channel
+        }}
+      SKILLS: ${{ needs['skill-diff'].outputs.skills }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
+      - name: 同步 CI 模板脚本
+        uses: dtapps/ci-templates@main
+        with:
+          with: skill
+      - name: 同步 Skill 版本
+        run: |
+          for skill_dir in $SKILLS; do
+            bash scripts/ci/sync-skill-version.sh "$VERSION" "$skill_dir"
+          done
+      - name: 登录 ClawHub
+        env:
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+        run: |
+          clawhub login --token "$CLAWHUB_TOKEN"
+          clawhub whoami
+      - name: 预检 Skill
+        run: |
+          for skill_dir in $SKILLS; do
+            slug="$(sed -n 's/^slug:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            display_name="$(sed -n 's/^displayName:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            clawhub skill publish "$skill_dir" \
+              --slug "$slug" \
+              --name "$display_name" \
+              --version "$VERSION" \
+              --tags "$SKILL_TAGS" \
+              --dry-run
+          done
+      # 重试逻辑在脚本里：每个 Skill 失败后最多重试 PUBLISH_MAX_RETRIES 次，用完仍失败则以非 0 退出，作业随之失败。
+      - name: 发布 Skill
+        run: |
+          for skill_dir in $SKILLS; do
+            slug="$(sed -n 's/^slug:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            display_name="$(sed -n 's/^displayName:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            bash scripts/ci/publish-clawhub.sh "$skill_dir" "$slug" "$display_name" "$PUBLISH_MAX_RETRIES"
+          done
+
+  secure-skills:
+    name: 发布 Secure Skills
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate, publish-config, skill-diff]
+    if: needs['publish-config'].outputs.secure_skills == 'true'
+    permissions:
+      contents: read
+    # 三个 Skill 发布 CLI（skillhub / clawhub / secure-skills）已预装在该镜像中。
+    container:
+      image: ghcr.io/dtapps/node/skill:26.15.1
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION: ${{ needs['version-gate'].outputs.version }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      PUBLISH_MAX_RETRIES: '10'
+      SKILL_TAGS: ${{ needs['version-gate'].outputs.channel == 'stable' && 'latest' || needs['version-gate'].outputs.channel
+        }}
+      SKILLS: ${{ needs['skill-diff'].outputs.skills }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
+      - name: 同步 CI 模板脚本
+        uses: dtapps/ci-templates@main
+        with:
+          with: skill
+      - name: 同步 Skill 版本
+        run: |
+          for skill_dir in $SKILLS; do
+            bash scripts/ci/sync-skill-version.sh "$VERSION" "$skill_dir"
+          done
+      - name: 登录 Secure Skills
+        env:
+          SECURE_SKILLS_TOKEN: ${{ secrets.SECURE_SKILLS_TOKEN }}
+        run: |
+          secure-skills login --token "$SECURE_SKILLS_TOKEN"
+          secure-skills whoami
+      # 重试逻辑在脚本里：每个 Skill 失败后最多重试 PUBLISH_MAX_RETRIES 次，用完仍失败则以非 0 退出，作业随之失败。
+      - name: 发布 Skill
+        run: |
+          for skill_dir in $SKILLS; do
+            slug="$(sed -n 's/^slug:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            display_name="$(sed -n 's/^displayName:[[:space:]]*//p' "$skill_dir/SKILL.md" | head -n 1 | tr -d "'\"")"
+            bash scripts/ci/publish-secure-skills.sh "$skill_dir" "$slug" "$display_name" "$PUBLISH_MAX_RETRIES"
+          done

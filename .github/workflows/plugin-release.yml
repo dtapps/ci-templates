@@ -1,0 +1,220 @@
+name: 发布 Release 版本
+
+# 由 release-* 仓库通过 workflow_call 调用并传入版本号；本工作流只发布版本（归档 + Release + 发版公告）。
+# 仓库差异（PLUGIN_*）定义在调用方的 .github/plugin.yml。
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: '要发布的版本，例如 v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write # 手动触发时补建 Tag（git refs API）、创建 Release 并上传附件所需
+  packages: read # 拉取 GHCR 上的 CI 镜像（公开镜像亦可匿名拉，写上以防仓库转私有）
+
+jobs:
+  plugin-config:
+    name: 读取仓库配置
+    runs-on: ubuntu-26.04
+    outputs:
+      plugin_name: ${{ steps.load.outputs.PLUGIN_NAME }}
+      plugin_title: ${{ steps.load.outputs.PLUGIN_TITLE }}
+      download_icons: ${{ steps.load.outputs.PLUGIN_DOWNLOAD_ICONS }}
+    steps:
+      - name: 检出配置
+        uses: actions/checkout@v7
+        with:
+          # 只拉 .github 目录，plugin-config 任务只需要读取 .github/plugin.yml
+          sparse-checkout: .github
+      # .github/plugin.yml 只有平铺的 KEY: VALUE；忽略空行与整行注释，去掉值两侧空白和单双引号。
+      - name: 解析仓库配置
+        id: load
+        run: |
+          set -eu
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              ''|'#'*) continue ;;
+            esac
+            key="${line%%:*}"
+            value="${line#*:}"
+            value="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]\$//")"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"
+          done < .github/plugin.yml
+
+  # 解析 → 校验 → 建 Tag；下游一律消费这里的 outputs，不再各自重复解析。
+  version-gate:
+    name: 校验发布版本
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.validate.outputs.tag || steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+    env:
+      TAG_INPUT: ${{ inputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 解析版本号
+        id: version
+        uses: dtapps/release-version-action@main
+        with:
+          mode: parse
+          version: ${{ env.TAG_INPUT }}
+          default_nightly: true
+          fetch_tags: false
+      - name: 校验版本号与 Tag
+        id: validate
+        uses: dtapps/release-version-action@main
+        with:
+          mode: validate
+          version: ${{ steps.version.outputs.tag }}
+          fetch_tags: true
+
+  # GoReleaser 一次交叉编译全部平台（linux 13 架构 + darwin / windows），产出归档与 SHA256SUMS；
+  # 产物经 artifact 交给 release job 上传，不再单独维护打包脚本。
+  package:
+    name: 打包全平台归档
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate]
+    # 统一使用预构建的 CI 基础镜像（含 Go 工具链与 goreleaser）
+    container:
+      image: ghcr.io/dtapps/golang:1.28rc1
+      env:
+        GIT_SHIM_SAFE_DIRECTORY: 'true'
+        GOTOOLCHAIN: auto
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          # tag 历史必须完整，goreleaser 要按 tag 计算版本
+          fetch-depth: 0
+      - name: 检出模板仓库自身
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-templates
+          persist-credentials: false
+          sparse-checkout: |
+            actions/cache
+      - name: 缓存依赖
+        uses: ./.ci-templates/actions/cache
+        with:
+          go: 'true' # Go module + build 缓存
+          golangci-lint: 'false' # 未运行 golangci-lint，不缓存分析缓存
+          pnpm: 'false' # 未使用 pnpm，不缓存 pnpm store
+          npm: 'false' # 未使用 npm，不缓存 npm
+          pip: 'false' # 未使用 Python，不缓存 pip
+          wails3-wake: 'false' # 未使用 Wails3 Wake，不缓存工作区与产物
+      - name: 安装依赖
+        run: make deps-go
+      # VERSION 由门禁输出（带 v 的 tag），Makefile 据此派生 GORELEASER_CURRENT_TAG / RAW_VERSION。
+      - name: 打包全平台归档
+        shell: bash
+        env:
+          VERSION: ${{ needs['version-gate'].outputs.tag }}
+        run: VERSION="${VERSION}" make goreleaser-release
+      - name: 上传归档产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-archives
+          # 只挑可发布的产物与校验文件：dist/ 里还有构建目录与元数据，整目录上传会混进 Release 附件。
+          path: |
+            dist/${{ needs['plugin-config'].outputs.plugin_name }}-*.tar.gz
+            dist/${{ needs['plugin-config'].outputs.plugin_name }}-*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: 发布 Release
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate, package]
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION_TYPE: ${{ needs['version-gate'].outputs.version_type }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
+      RELEASE_TITLE: ${{ needs['plugin-config'].outputs.plugin_title }}
+      DOWNLOAD_ICONS: ${{ needs['plugin-config'].outputs.download_icons }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 下载归档产物
+        uses: actions/download-artifact@v8
+        with:
+          name: release-archives
+          path: dist
+      - name: 生成 Release 正文
+        id: changelog
+        uses: dtapps/release-changelog-action@main
+        with:
+          mode: release
+          version: ${{ needs['version-gate'].outputs.tag }}
+          artifact_dir: dist
+          download_icons: ${{ env.DOWNLOAD_ICONS }}
+          out_file: release-notes.md
+          fetch_tags: false
+      # 通过 API 创建的 Release 不会自动上架 Marketplace，需要时手动编辑 Release 勾选。
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.RELEASE_TITLE }} ${{ env.TAG }}（${{ env.VERSION_TYPE }} / ${{ env.CHANNEL }}）
+          body_path: release-notes.md
+          prerelease: ${{ env.PRERELEASE == 'true' }}
+          make_latest: ${{ env.PRERELEASE == 'false' }}
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: dist/*
+
+  # Release 发布后，用本仓库自己的 Action 把更新内容发布到 Discussions。
+  # 正文来自 release-changelog 的 discussions 模式，本 Action 只负责按标题幂等创建或更新。
+  announce:
+    name: 发布发版公告
+    runs-on: ubuntu-26.04
+    needs: [version-gate, release]
+    continue-on-error: true
+    permissions:
+      contents: read
+      discussions: write
+    env:
+      VERSION: ${{ needs['version-gate'].outputs.tag }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 生成发版公告正文
+        id: changelog
+        uses: dtapps/release-changelog-action@main
+        with:
+          mode: discussions
+          version: ${{ env.VERSION }}
+          out_file: announcement_body.md
+          fetch_tags: true
+          fetch_history: true
+      - name: 发布发版公告
+        uses: dtapps/release-announce-action@main
+        with:
+          mode: discussions
+          version: ${{ steps.changelog.outputs.version }}
+          previous_tag: ${{ steps.changelog.outputs.previous_tag }}
+          body_file: ${{ steps.changelog.outputs.body_file }}
+          category: General
+          skip_versions: nightly
