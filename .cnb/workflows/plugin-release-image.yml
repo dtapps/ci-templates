@@ -1,0 +1,143 @@
+# 镜像发布流水线：dtapp/plugins 下的 release 插件共用，改动时四个仓库同步复制。
+# 插件差异项定义在 .cnb/plugin.yml（imports 注入为 ${PLUGIN_*}）；Dockerfile 内按 TARGETARCH 交叉编译，逐架构构建后合并 manifest。
+.image_version_gate_exports: &image_version_gate_exports
+  tag: INTERIOR_VERSION
+  version: INTERIOR_VERSION_NUMBER
+  prerelease: INTERIOR_PRERELEASE
+  version_type: INTERIOR_VERSION_TYPE
+  channel: INTERIOR_CHANNEL
+  version_base: INTERIOR_VERSION_BASE
+  version_pkg: INTERIOR_VERSION_PKG
+
+.image_platforms: &image_platforms
+  - linux/amd64
+  - linux/arm64
+
+.release_image_version_gate: &release_image_version_gate
+  name: 镜像版本门禁
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 解析版本号
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
+      settings:
+        mode: parse
+        version: ${version}
+        default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式传 version: nightly；版本号非空时原样解析，不受该开关影响
+        fetch_tags: true
+      exports: *image_version_gate_exports
+    - name: 通知版本门禁通过
+      type: cnb:resolve
+      options:
+        key: release-image-version-gate
+        data:
+          tag: ${INTERIOR_VERSION}
+          version: ${INTERIOR_VERSION_NUMBER}
+          prerelease: ${INTERIOR_PRERELEASE}
+          version_type: ${INTERIOR_VERSION_TYPE}
+          channel: ${INTERIOR_CHANNEL}
+          version_base: ${INTERIOR_VERSION_BASE}
+          version_pkg: ${INTERIOR_VERSION_PKG}
+
+.image_await_version_gate: &image_await_version_gate
+  name: 等待版本门禁
+  type: cnb:await
+  options:
+    key: release-image-version-gate
+  exports: *image_version_gate_exports
+
+# 一次发布的镜像流水线：版本门禁 → 插件元数据检查 → 打包二进制 → 逐架构构建 → 多架构合并
+.trigger_release_image: &trigger_release_image
+  - *release_image_version_gate
+  - name: 检查插件元数据
+    stages:
+      - *image_await_version_gate
+      - name: 检查插件元数据
+        image: cnbcool/plugin-lint:latest
+      - name: 记录检查结果
+        type: cnb:resolve
+        options:
+          key: cnb-release-plugin-lint
+
+  - name: 构建并推送全部架构镜像
+    imports: ./.cnb/plugin.yml
+    runner:
+      tags: cnb:arch:amd64
+    services:
+      - docker
+    stages:
+      - *image_await_version_gate
+      - name: 等待插件元数据检查
+        type: cnb:await
+        options:
+          key: cnb-release-plugin-lint
+      - name: 登录镜像仓库
+        script: docker login -u "${CNB_TOKEN_USER_NAME}" -p "${CNB_TOKEN}" "${CNB_DOCKER_REGISTRY}"
+      # 版本信息全部写成 OCI 标签随制品分发；version_pkg 含 ~，
+      # 不适合做 Docker tag（Docker tag 只允许字母数字、点、下划线、短横线），因此只进标签。
+      - name: 构建并推送各架构镜像
+        env:
+          PLATFORMS: linux/amd64,linux/arm64
+        script: |
+          set -eu
+          mkdir -p .cnb/docker
+          curl -fsSL https://cnb.cool/dtapp/ci-templates/-/git/raw/main/.cnb/docker/plugin.Dockerfile -o .cnb/docker/plugin.Dockerfile
+          for platform in $(printf '%s' "${PLATFORMS}" | tr ',' ' '); do
+            case "${platform}" in
+              linux/arm/v7) arch=arm ;;
+              *) arch="${platform#*/}" ;;
+            esac
+            DOCKER_BUILDKIT=1 docker build \
+              --platform "${platform}" \
+              --build-arg "PLUGIN_NAME=${PLUGIN_NAME}" \
+              --label "org.opencontainers.image.title=${PLUGIN_TITLE}" \
+              --label "org.opencontainers.image.version=${INTERIOR_VERSION_NUMBER}" \
+              --label "org.opencontainers.image.revision=${CNB_COMMIT:-}" \
+              --label "io.dtapp.release.tag=${INTERIOR_VERSION}" \
+              --label "io.dtapp.release.prerelease=${INTERIOR_PRERELEASE}" \
+              --label "io.dtapp.release.type=${INTERIOR_VERSION_TYPE}" \
+              --label "io.dtapp.release.channel=${INTERIOR_CHANNEL}" \
+              --label "io.dtapp.release.version-base=${INTERIOR_VERSION_BASE}" \
+              --label "io.dtapp.release.version-pkg=${INTERIOR_VERSION_PKG}" \
+              -f .cnb/docker/plugin.Dockerfile \
+              -t "docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-linux-${arch}" .
+            docker push "docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-linux-${arch}"
+          done
+      - name: 合并多架构镜像
+        image: cnbcool/manifest:latest
+        settings:
+          target: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}
+          template: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-OS-ARCH
+          platforms: *image_platforms
+      # 渠道别名随每次发布滚动更新：:stable / :rc / :beta / :alpha / :nightly。
+      - name: 合并渠道别名镜像
+        image: cnbcool/manifest:latest
+        settings:
+          target: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_CHANNEL}
+          template: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-OS-ARCH
+          platforms: *image_platforms
+      # version_base 是三段数字基版本，只给正式版做稳定别名，避免预发布覆盖 :1.2.3。
+      - name: 合并基版本别名镜像
+        if: |
+          [ "${INTERIOR_CHANNEL}" = "stable" ] && [ "${INTERIOR_PRERELEASE}" = "false" ]
+        image: cnbcool/manifest:latest
+        settings:
+          target: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION_BASE}
+          template: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-OS-ARCH
+          platforms: *image_platforms
+      # latest 只跟随正式版；预发布由渠道别名承接，不污染 latest。
+      - name: 合并 latest 多架构镜像
+        if: |
+          [ "${INTERIOR_CHANNEL}" = "stable" ] && [ "${INTERIOR_PRERELEASE}" = "false" ]
+        image: cnbcool/manifest:latest
+        settings:
+          target: docker.cnb.cool/${CNB_REPO_SLUG}:latest
+          template: docker.cnb.cool/${CNB_REPO_SLUG}:${INTERIOR_VERSION}-OS-ARCH
+          platforms: *image_platforms
+
+'**':
+  # 自定义事件
+  web_trigger_release_image: *trigger_release_image
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release_image: *trigger_release_image
+  pull_request: *trigger_release_image

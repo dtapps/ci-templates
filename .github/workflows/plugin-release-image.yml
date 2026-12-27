@@ -1,0 +1,201 @@
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+# 由 release-* 仓库通过 workflow_call 调用并传入版本号；本工作流在 Dockerfile 内按 TARGETARCH 交叉编译并构建多架构 Docker 镜像。
+# 仓库差异（PLUGIN_*）定义在调用方的 .github/plugin.yml。
+name: 发布插件 Docker 镜像
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: '要发布的版本，例如 v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read # 检出代码所需
+  packages: write # 登录 ghcr.io 并推送、合并多架构镜像所需
+
+jobs:
+  plugin-config:
+    name: 读取仓库配置
+    runs-on: ubuntu-26.04
+    outputs:
+      plugin_name: ${{ steps.load.outputs.PLUGIN_NAME }}
+      image_name: ${{ steps.image.outputs.image_name }}
+      image_title: ${{ steps.load.outputs.PLUGIN_TITLE }}
+    steps:
+      - name: 检出配置
+        uses: actions/checkout@v7
+        with:
+          # 只拉 .github 目录，plugin-config 任务只需要读取 .github/plugin.yml
+          sparse-checkout: .github
+      # .github/plugin.yml 只有平铺的 KEY: VALUE；忽略空行与整行注释，去掉值两侧空白和单双引号。
+      - name: 解析仓库配置
+        id: load
+        run: |
+          set -eu
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              ''|'#'*) continue ;;
+            esac
+            key="${line%%:*}"
+            value="${line#*:}"
+            value="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]\$//")"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"
+          done < .github/plugin.yml
+      - name: 生成镜像名称
+        id: image
+        run: echo "image_name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+  # 解析版本号；不校验版本号与 Tag，Tag 由 release.yml 创建或已存在于仓库。
+  version-gate:
+    name: 解析发布版本
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+    env:
+      TAG_INPUT: ${{ inputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 解析版本号
+        id: version
+        uses: dtapps/release-version-action@main
+        with:
+          mode: parse
+          version: ${{ env.TAG_INPUT }}
+          default_nightly: true
+          fetch_tags: true
+
+  build:
+    name: 构建 ${{ matrix.platform }} 发布镜像
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/386
+            slug: linux-386
+          - platform: linux/amd64
+            slug: linux-amd64
+          - platform: linux/arm/v6
+            slug: linux-arm-v6
+          - platform: linux/arm/v7
+            slug: linux-arm-v7
+          - platform: linux/arm64
+            slug: linux-arm64
+          - platform: linux/ppc64le
+            slug: linux-ppc64le
+          - platform: linux/riscv64
+            slug: linux-riscv64
+          - platform: linux/s390x
+            slug: linux-s390x
+    env:
+      IMAGE_NAME: ${{ needs['plugin-config'].outputs.image_name }}
+      IMAGE_TITLE: ${{ needs['plugin-config'].outputs.image_title }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: 检出模板仓库自身
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .ci-templates
+          persist-credentials: false
+          sparse-checkout: |
+            .github/docker
+      - name: 复制 Dockerfile 模板
+        run: |
+          mkdir -p .github/docker
+          cp .ci-templates/.github/docker/plugin.Dockerfile .github/docker/Dockerfile
+      - name: 设置 Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: 登录镜像仓库
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 构建并推送镜像
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: .github/docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: true
+          build-args: |
+            PLUGIN_NAME=${{ needs['plugin-config'].outputs.plugin_name }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ needs['version-gate'].outputs.tag }}-${{ matrix.slug }}
+            ${{ env.IMAGE_NAME }}:${{ needs['version-gate'].outputs.version_base }}-${{ matrix.slug }}
+            ${{ env.IMAGE_NAME }}:${{ needs['version-gate'].outputs.channel }}-${{ matrix.slug }}
+          labels: |
+            org.opencontainers.image.title=${{ env.IMAGE_TITLE }}
+            org.opencontainers.image.version=${{ needs['version-gate'].outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            dtapps.tag=${{ needs['version-gate'].outputs.tag }}
+            dtapps.channel=${{ needs['version-gate'].outputs.channel }}
+            dtapps.prerelease=${{ needs['version-gate'].outputs.prerelease }}
+            dtapps.version.type=${{ needs['version-gate'].outputs.version_type }}
+            dtapps.version.base=${{ needs['version-gate'].outputs.version_base }}
+            dtapps.version.pkg=${{ needs['version-gate'].outputs.version_pkg }}
+          provenance: false
+          sbom: false
+
+  manifest:
+    name: 合并发布镜像
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate, build]
+    env:
+      IMAGE_NAME: ${{ needs['plugin-config'].outputs.image_name }}
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      VERSION_BASE: ${{ needs['version-gate'].outputs.version_base }}
+      CHANNEL: ${{ needs['version-gate'].outputs.channel }}
+      PRERELEASE: ${{ needs['version-gate'].outputs.prerelease }}
+      PLATFORMS: >-
+        linux-386 linux-amd64 linux-arm-v6 linux-arm-v7 linux-arm64 linux-ppc64le linux-riscv64 linux-s390x
+    steps:
+      - name: 设置 Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: 登录镜像仓库
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # tag / version_base / channel 生成三类多架构别名；latest 只跟随正式版。
+      - name: 合并版本与渠道多架构镜像
+        run: |
+          sources=()
+          for platform in $PLATFORMS; do
+            sources+=("$IMAGE_NAME:$TAG-$platform")
+          done
+          for alias in "$TAG" "$VERSION_BASE" "$CHANNEL"; do
+            docker buildx imagetools create --tag "$IMAGE_NAME:$alias" "${sources[@]}"
+          done
+          if [ "$PRERELEASE" != "true" ]; then
+            docker buildx imagetools create --tag "$IMAGE_NAME:latest" "${sources[@]}"
+          fi
+      - name: 检查多架构镜像
+        run: |
+          for alias in "$TAG" "$VERSION_BASE" "$CHANNEL"; do
+            docker buildx imagetools inspect "$IMAGE_NAME:$alias"
+          done
+          if [ "$PRERELEASE" != "true" ]; then
+            docker buildx imagetools inspect "$IMAGE_NAME:latest"
+          fi

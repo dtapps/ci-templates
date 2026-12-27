@@ -1,0 +1,237 @@
+# 通用发版流水线：dtapp/plugins 下的 release 插件共用，改动时四个仓库同步复制。
+# 插件差异项定义在 .cnb/plugin.yml（imports 注入为 ${PLUGIN_*}）；本文件只发布版本（归档 + Release + 发版公告）。
+.version_gate_exports: &version_gate_exports
+  tag: INTERIOR_VERSION
+  version: INTERIOR_VERSION_NUMBER
+  prerelease: INTERIOR_PRERELEASE
+  version_type: INTERIOR_VERSION_TYPE
+  channel: INTERIOR_CHANNEL
+  version_base: INTERIOR_VERSION_BASE
+  version_pkg: INTERIOR_VERSION_PKG
+
+.release_version_gate: &release_version_gate
+  name: 版本门禁
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 解析版本号
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
+      settings:
+        mode: parse
+        version: ${version}
+        default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式传 version: nightly；版本号非空时原样解析，不受该开关影响
+        fetch_tags: true
+      exports: *version_gate_exports
+    - name: 校验版本号与 Tag
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
+      settings:
+        mode: validate
+        version: ${INTERIOR_VERSION}
+        fetch_tags: true
+    - name: 通知版本门禁通过
+      type: cnb:resolve
+      options:
+        key: release-version-gate
+        data:
+          tag: ${INTERIOR_VERSION}
+          version: ${INTERIOR_VERSION_NUMBER}
+          prerelease: ${INTERIOR_PRERELEASE}
+          version_type: ${INTERIOR_VERSION_TYPE}
+          channel: ${INTERIOR_CHANNEL}
+          version_base: ${INTERIOR_VERSION_BASE}
+          version_pkg: ${INTERIOR_VERSION_PKG}
+
+# 所有下游任务都从这里拿到同一份版本上下文
+.await_version_gate: &await_version_gate
+  name: 等待版本门禁
+  type: cnb:await
+  options:
+    key: release-version-gate
+  exports: *version_gate_exports
+
+.trigger_release: &trigger_release
+  - *release_version_gate
+
+  - name: 检查插件元数据
+    stages:
+      - *await_version_gate
+      - name: 检查插件元数据
+        image: cnbcool/plugin-lint:latest
+      - name: 记录检查结果
+        type: cnb:resolve
+        options:
+          key: cnb-release-plugin-lint
+
+  # 按 goreleaser-packaging-spec-all-arch-cli 契约产出全平台归档与 SHA256SUMS：
+  #   <PLUGIN_NAME>-<RawVersion>-linux-<13 个架构>.tar.gz
+  #   <PLUGIN_NAME>-<RawVersion>-darwin-{amd64,arm64}.zip
+  #   <PLUGIN_NAME>-<RawVersion>-windows-{386,amd64,arm64}.zip
+  #   SHA256SUMS
+  # dist/ 不跨 pipeline 共享，所以在本 pipeline 构建完归档后提前生成 release 正文，
+  # 再通过 commit 附件传给「发布 Release」pipeline（不合并流水线）。
+  - name: 构建归档产物
+    imports: ./.cnb/plugin.yml
+    runner:
+      tags: cnb:arch:amd64
+    docker:
+      image: docker.cnb.cool/dtapp/golang:1.28rc1
+      # 工作流缓存规范（workflow-cache-spec）1.3.6
+      volumes:
+        - /go/pkg/mod:copy-on-write # Go 模块缓存，只挂 pkg/mod，避免覆盖镜像内预装的 /go/bin 工具
+        - /root/.cache/go-build:copy-on-write # Go 构建缓存，加速编译
+        - /root/.cache/golangci-lint:copy-on-write # golangci-lint 分析缓存，避免每次全量重新分析
+    env:
+      GIT_SHIM_SAFE_DIRECTORY: 'true'
+      GOTOOLCHAIN: auto
+    stages:
+      - *await_version_gate
+      - name: 等待插件元数据检查
+        type: cnb:await
+        options:
+          key: cnb-release-plugin-lint
+      # 版本号走 stage env：Makefile 用 VERSION ?= 读取，归档文件名只取去掉 v 的 RawVersion。
+      - name: 构建全平台归档
+        env:
+          VERSION: ${INTERIOR_VERSION}
+        script: |
+          set -eu
+          make goreleaser-release
+      - name: 生成 Release 正文
+        image: docker.cnb.cool/dtapp/plugins/release-changelog:latest # 固定使用 release-changelog 插件，不随当前仓库变化
+        settings:
+          mode: release # 读取同 pipeline 的 dist/ 归档与 SHA256SUMS，生成发布信息、下载表格与校验说明
+          version: ${INTERIOR_VERSION}
+          artifact_dir: dist # 文件列表来源：上一 stage 的 make goreleaser-release 在此产出归档与 SHA256SUMS
+          download_icons: ${PLUGIN_DOWNLOAD_ICONS} # 下载表格追加的图标列（由 .cnb/plugin.yml 配置），链接由 dist/SHA256SUMS 中的哈希生成
+          out_file: LATEST_CHANGELOG.md
+      - name: 上传 Release 正文到 commit 附件
+        image: cnbcool/attachments:latest
+        settings:
+          attachments:
+            - LATEST_CHANGELOG.md
+      - name: 记录 Release 正文已就绪
+        type: cnb:resolve
+        options:
+          key: cnb-release-body-ready
+      - name: 等待 Release 发布
+        type: cnb:await
+        options:
+          key: cnb-release-published
+      # https://docs.cnb.cool/zh/plugin/public/cnbcool/attachments.html
+      - name: 上传 Release 附件
+        image: cnbcool/attachments:latest
+        settings:
+          type: UPLOAD
+          tag: ${INTERIOR_VERSION}
+          attachments:
+            - 'dist/${PLUGIN_NAME}-*.tar.gz'
+            - 'dist/${PLUGIN_NAME}-*.zip'
+            - 'dist/SHA256SUMS'
+        exports:
+          FILES: FILES
+      - name: 输出 Release 附件
+        script: echo $FILES
+
+  - name: 发布 Release
+    imports: ./.cnb/plugin.yml
+    stages:
+      - *await_version_gate
+      - name: 等待 Release 正文就绪
+        type: cnb:await
+        options:
+          key: cnb-release-body-ready
+      - name: 下载 Release 正文
+        image: cnbcool/attachments:latest
+        settings:
+          type: DOWNLOAD
+          attachments: LATEST_CHANGELOG.md
+      - name: 检查 Release 正文
+        script: |
+          set -eu
+          # git:release 会自行把 descriptionFromFile 拼到工作区目录下，这里必须写相对路径。
+          changelog_file="LATEST_CHANGELOG.md"
+          [ -f "${changelog_file}" ] || { echo "::error::Release 正文缺失：${changelog_file}"; exit 1; }
+          # 版本号无后缀（纯 vX.Y.Z）按正式版发布；带 -rc.1 / -beta.1 / -nightly.xxx 等后缀按预发布发布。
+          case "${INTERIOR_VERSION_NUMBER}" in
+            *-*) echo "版本号带后缀，按预发布发布：${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）" ;;
+            *) echo "版本号无后缀，按正式版发布：${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）" ;;
+          esac
+
+      - name: 发布正式版 Release
+        if: |
+          ! printf '%s' "${INTERIOR_VERSION_NUMBER}" | grep -q -- '-'
+        type: git:release
+        options:
+          tag: ${INTERIOR_VERSION}
+          title: '${PLUGIN_TITLE} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）'
+          descriptionFromFile: LATEST_CHANGELOG.md
+          overlying: false # 非叠加模式：已存在同名 Release 时先删除再重建
+          preRelease: false # 版本号无后缀，按正式版发布
+          latest: true # 版本号无后缀，设为最新版本
+
+      - name: 发布预发布 Release
+        if: |
+          printf '%s' "${INTERIOR_VERSION_NUMBER}" | grep -q -- '-'
+        type: git:release
+        options:
+          tag: ${INTERIOR_VERSION}
+          title: '${PLUGIN_TITLE} ${INTERIOR_VERSION}（${INTERIOR_VERSION_TYPE} · ${INTERIOR_CHANNEL}）'
+          descriptionFromFile: LATEST_CHANGELOG.md
+          overlying: false # 非叠加模式：已存在同名 Release 时先删除再重建
+          preRelease: true # 版本号带后缀，按预发布发布
+          latest: false # 预发布不设为最新版本
+      - name: 记录 Release 发布结果
+        type: cnb:resolve
+        options:
+          key: cnb-release-published
+
+  # 发布成功后，用本插件把更新内容发布成「发版公告」Issue；nightly 只发 Release。
+  - name: 发布发版公告
+    runner:
+      tags: cnb:arch:amd64
+    stages:
+      - *await_version_gate
+      - name: 等待 Release 发布
+        type: cnb:await
+        options:
+          key: cnb-release-published
+      # 公告正文复用 release-changelog 插件的 issue 模式：发布信息 + 变更内容。
+      - name: 生成发版公告正文
+        if: |
+          [ "${INTERIOR_CHANNEL}" != "nightly" ]
+        image: docker.cnb.cool/dtapp/plugins/release-changelog:latest # 固定使用 release-changelog 插件，不随当前仓库变化
+        allowFailure: true
+        settings:
+          mode: issue # 输出模式：`changelog`（仅变更内容）/ `release`（完整正文）/ `issue`（发布信息 + 变更内容）
+          version: ${INTERIOR_VERSION} # 当前版本，接受 `vX.Y.Z`、`vX.Y.Z-rc.N`、`-beta.N`、`-alpha.N`、`-nightly.YYYYMMDD`、`vYYYYMMDDHHmmss`；省略 `v` 时自动补齐
+          out_file: announcement_body.md # 正文输出文件；相对于 `workspace`，也可以使用绝对路径
+          fetch_tags: true # 是否尽力执行 `git fetch --tags`；失败只告警，继续使用本地 Tag
+          fetch_history: true # 是否尽力补全浅克隆历史；先尝试 `--unshallow`，失败后尝试 `--depth 1000`
+        exports:
+          body_file: ANNOUNCEMENT_BODY_FILE # 正文文件的绝对路径；`git:release` 的 `descriptionFromFile` 不要直接复用该值
+          previous_tag: ANNOUNCEMENT_PREVIOUS_TAG # 变更内容的开始版本（选中的基准 Tag）；首次发布时为空
+      # 按标题幂等创建或更新公告；comment=true 会在公告下追加 @ 发版日志助手 的评论。
+      - name: 发布发版公告
+        if: |
+          [ "${INTERIOR_CHANNEL}" != "nightly" ]
+        image: docker.cnb.cool/dtapp/plugins/release-announce:latest
+        allowFailure: true
+        settings:
+          version: ${INTERIOR_VERSION} # 发布版本号；通常取 release-changelog 的 `version` 输出
+          previous_tag: ${ANNOUNCEMENT_PREVIOUS_TAG} # 上一个对比 tag；通常取 release-changelog 的 `previous_tag` 输出
+          body_file: ${ANNOUNCEMENT_BODY_FILE} # 公告正文文件；通常取 release-changelog 的 `body_file` 输出
+          comment: true # 是否在公告发布后追加评论
+          npc_name: 发版日志助手 # 评论里 @ 的 NPC 角色名
+          skip_versions: nightly # 逗号分隔的版本跳过正则；版本命中任一则跳过公告（正常退出不报错）
+
+'**':
+  # 自定义事件
+  web_trigger_release: *trigger_release
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release: *trigger_release
+
+main:
+  'crontab: 0 0 * * *': *trigger_release
+# 定时任务事件
+master:
+  'crontab: 0 0 * * *': *trigger_release
