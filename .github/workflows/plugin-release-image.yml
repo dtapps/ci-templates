@@ -11,6 +11,16 @@ on:
         description: '要发布的版本，例如 v1.0.0'
         required: true
         type: string
+      plugin_runner:
+        description: 'release 插件执行方式：action 走 GitHub Action（需已发布 CLI）；docker 走 ghcr 镜像（可用未发版的 main 代码）'
+        required: false
+        type: string
+        default: 'action'
+      plugin_image_tag:
+        description: 'plugin_runner 为 docker 时的镜像 tag：latest 为最近正式版，nightly 为每次 push 构建的最新镜像'
+        required: false
+        type: string
+        default: 'latest'
 
 permissions:
   contents: read # 检出代码所需
@@ -62,13 +72,19 @@ jobs:
     name: 解析发布版本
     runs-on: ubuntu-26.04
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-      version_type: ${{ steps.version.outputs.version_type }}
-      channel: ${{ steps.version.outputs.channel }}
-      version_base: ${{ steps.version.outputs.version_base }}
-      version_pkg: ${{ steps.version.outputs.version_pkg }}
+      tag: ${{ steps.version.outputs.tag || steps.version_docker.outputs.tag || steps.version_docker_nightly.outputs.tag }}
+      version: ${{ steps.version.outputs.version || steps.version_docker.outputs.version || steps.version_docker_nightly.outputs.version
+        }}
+      prerelease: ${{ steps.version.outputs.prerelease || steps.version_docker.outputs.prerelease || steps.version_docker_nightly.outputs.prerelease
+        }}
+      version_type: ${{ steps.version.outputs.version_type || steps.version_docker.outputs.version_type || steps.version_docker_nightly.outputs.version_type
+        }}
+      channel: ${{ steps.version.outputs.channel || steps.version_docker.outputs.channel || steps.version_docker_nightly.outputs.channel
+        }}
+      version_base: ${{ steps.version.outputs.version_base || steps.version_docker.outputs.version_base || steps.version_docker_nightly.outputs.version_base
+        }}
+      version_pkg: ${{ steps.version.outputs.version_pkg || steps.version_docker.outputs.version_pkg || steps.version_docker_nightly.outputs.version_pkg
+        }}
     env:
       TAG_INPUT: ${{ inputs.version }}
     steps:
@@ -79,12 +95,42 @@ jobs:
           fetch-depth: 0
       - name: 解析版本号
         id: version
+        if: inputs.plugin_runner == 'action'
         uses: dtapps/release-version-action@main
         with:
           mode: parse
           version: ${{ env.TAG_INPUT }}
           default_nightly: true
           fetch_tags: true
+      # 插件镜像与本工作流上面的 Action 跑的是同一个 CLI：参数走 INPUT_*，输出写 GITHUB_OUTPUT。
+      # latest 跟最近正式版，nightly 是每次 push 构建的镜像，可在插件发版前先验证新参数。
+      # 容器以 root 运行、工作区归 runner 用户，靠 GIT_CONFIG_* 放行 safe.directory，否则 git 会拒绝操作。
+      - name: 解析版本号（镜像 latest）
+        id: version_docker
+        if: inputs.plugin_runner == 'docker' && inputs.plugin_image_tag == 'latest'
+        uses: docker://ghcr.io/dtapps/release-version-action:latest
+        env:
+          INPUT_MODE: parse
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DEFAULT_NIGHTLY: 'true'
+          INPUT_FETCH_TAGS: 'true'
+          INPUT_COMMIT: ${{ github.sha }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: '*'
+      - name: 解析版本号（镜像 nightly）
+        id: version_docker_nightly
+        if: inputs.plugin_runner == 'docker' && inputs.plugin_image_tag == 'nightly'
+        uses: docker://ghcr.io/dtapps/release-version-action:nightly
+        env:
+          INPUT_MODE: parse
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DEFAULT_NIGHTLY: 'true'
+          INPUT_FETCH_TAGS: 'true'
+          INPUT_COMMIT: ${{ github.sha }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: safe.directory
+          GIT_CONFIG_VALUE_0: '*'
 
   build:
     name: 构建 ${{ matrix.platform }} 发布镜像
