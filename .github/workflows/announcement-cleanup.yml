@@ -39,7 +39,7 @@ jobs:
       # （具备 Discussions: Read and write 的 PAT）覆盖；没配就用平台注入的 GITHUB_TOKEN。
       - name: 关闭过期发版公告讨论
         id: cleanup_discussions
-        uses: dtapps/release-announce-action@v1.3.1
+        uses: dtapps/release-announce-action@v1.3.2
         with:
           mode: close_discussions # 运行模式：close_discussions 关闭过期的发版公告讨论
           days: ${{ env.ANNOUNCEMENT_EXPIRE_DAYS }} # 保留天数：创建时间超过它的 open 公告会被关闭；0 表示全部关闭
@@ -49,7 +49,7 @@ jobs:
       - name: 关闭过期发版公告 Issue
         id: cleanup_issue
         if: ${{ !cancelled() }}
-        uses: dtapps/release-announce-action@v1.3.1
+        uses: dtapps/release-announce-action@v1.3.2
         with:
           mode: close_issue # 运行模式：close_issue 关闭过期的发版公告 Issue
           days: ${{ env.ANNOUNCEMENT_EXPIRE_DAYS }} # 保留天数：创建时间超过它的 open 公告会被关闭；0 表示全部关闭
