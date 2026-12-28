@@ -1,0 +1,103 @@
+# https://github.com/actions/runner-images
+# https://github.com/actions/checkout
+# 由 release-* 仓库通过 workflow_call 调用并传入版本号；本工作流把该版本 Release 里的产物提交给 VirusTotal 扫描。
+# 仓库差异（PLUGIN_*）定义在调用方的 .github/plugin.yml：PLUGIN_DOWNLOAD_ICONS 含 virustotal 时才上传。
+name: 上传插件产物到 VirusTotal
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: '要扫描的版本，例如 v1.0.0'
+        required: true
+        type: string
+    secrets:
+      VIRUSTOTAL_API_KEY:
+        description: 'VirusTotal API Key；未提供时跳过上传'
+        required: false
+
+permissions:
+  contents: read # 下载 Release 附件所需；上传到 VirusTotal 用 secrets.VIRUSTOTAL_API_KEY，不写 GitHub
+
+jobs:
+  plugin-config:
+    name: 读取仓库配置
+    runs-on: ubuntu-26.04
+    outputs:
+      download_icons: ${{ steps.load.outputs.PLUGIN_DOWNLOAD_ICONS }}
+    steps:
+      - name: 检出配置
+        uses: actions/checkout@v7
+        with:
+          # 只拉 .github 目录，plugin-config 任务只需要读取 .github/plugin.yml
+          sparse-checkout: .github
+      # .github/plugin.yml 只有平铺的 KEY: VALUE；忽略空行与整行注释，去掉值两侧空白和单双引号。
+      - name: 解析仓库配置
+        id: load
+        run: |
+          set -eu
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              ''|'#'*) continue ;;
+            esac
+            key="${line%%:*}"
+            value="${line#*:}"
+            value="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]\$//")"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"
+          done < .github/plugin.yml
+
+  # 解析版本号；不校验版本号与 Tag，Tag 由 release.yml 创建或已存在于仓库。
+  version-gate:
+    name: 解析发布版本
+    runs-on: ubuntu-26.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      version_type: ${{ steps.version.outputs.version_type }}
+      channel: ${{ steps.version.outputs.channel }}
+      version_base: ${{ steps.version.outputs.version_base }}
+      version_pkg: ${{ steps.version.outputs.version_pkg }}
+    env:
+      TAG_INPUT: ${{ inputs.version }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 解析版本号
+        id: version
+        uses: dtapps/release-version-action@main
+        with:
+          mode: parse
+          version: ${{ env.TAG_INPUT }}
+          default_nightly: true
+          fetch_tags: true
+
+  # 未开启 virustotal（图标列里没有）或未提供 API Key 时脚本只告警退出，作业因此只看脚本退出码。
+  upload:
+    name: 上传 Release 产物到 VirusTotal
+    runs-on: ubuntu-26.04
+    needs: [plugin-config, version-gate]
+    # 扫描失败不回滚已发布的 Release，也不阻塞同批次其它工作流
+    continue-on-error: true
+    env:
+      TAG: ${{ needs['version-gate'].outputs.tag }}
+      PLUGIN_DOWNLOAD_ICONS: ${{ needs['plugin-config'].outputs.download_icons }}
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # GitHub CI 模板脚本 Action 使用（github-ci-templates-action-use）1.3.2
+      - name: 同步 CI 模板脚本
+        uses: dtapps/ci-templates@main
+        with:
+          with: virustotal
+      # 以该版本 Release 的 SHA256SUMS 为清单：逐文件下载 + 校验 sha256 → 查 VirusTotal → 未收录才上传。
+      - name: 上传 Release 产物到 VirusTotal
+        run: |
+          bash scripts/ci/upload-virustotal.sh --platform github --tag "$TAG"

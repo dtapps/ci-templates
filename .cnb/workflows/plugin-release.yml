@@ -254,6 +254,26 @@
           env:
             version: ${INTERIOR_VERSION}
 
+  # Release 发布成功后，再触发同仓库的 VirusTotal 上传流水线（独立版本门禁）。
+  # 与镜像 / Skill 一样，触发失败不回滚已发布的 Release，只告警不阻塞。
+  - name: 触发 VirusTotal 上传
+    stages:
+      - *await_version_gate
+      - name: 等待 Release 发布
+        type: cnb:await
+        options:
+          key: cnb-release-published
+      - name: 触发 VirusTotal 上传
+        type: cnb:trigger
+        allowFailure: true
+        options:
+          token: $CNB_TOKEN
+          slug: ${CNB_REPO_SLUG}
+          event: api_trigger_release_virustotal
+          branch: ${CNB_BRANCH}
+          env:
+            version: ${INTERIOR_VERSION}
+
 '**':
   # 自定义事件
   web_trigger_release: *trigger_release

@@ -22,6 +22,9 @@ on:
       SECURE_SKILLS_TOKEN:
         description: '转发给 Skill 发布工作流；未提供时跳过发布 Secure Skills'
         required: false
+      VIRUSTOTAL_API_KEY:
+        description: '转发给 VirusTotal 上传工作流；未提供时跳过上传'
+        required: false
 
 permissions:
   contents: write # 手动触发时补建 Tag（git refs API）、创建 Release 并上传附件所需
@@ -231,7 +234,7 @@ jobs:
           category: General
           skip_versions: nightly
 
-  # Release 发布成功后，复用镜像发布与 Skill 发布工作流（各自独立解析版本）；
+  # Release 发布成功后，复用镜像发布、Skill 发布与 VirusTotal 上传工作流（各自独立解析版本）；
   # 子工作流失败会让本次运行失败，但不影响已发布的 Release。
   image:
     name: 发布插件 Docker 镜像
@@ -255,3 +258,15 @@ jobs:
       SKILLHUB_TOKEN: ${{ secrets.SKILLHUB_TOKEN }}
       CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
       SECURE_SKILLS_TOKEN: ${{ secrets.SECURE_SKILLS_TOKEN }}
+
+  # Release 发布成功后，用该版本的 SHA256SUMS 把全部产物提交给 VirusTotal 扫描。
+  virustotal:
+    name: 上传插件产物到 VirusTotal
+    needs: [version-gate, release]
+    uses: ./.github/workflows/plugin-release-virustotal.yml
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs['version-gate'].outputs.tag }}
+    secrets:
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}

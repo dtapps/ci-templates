@@ -1,0 +1,70 @@
+# VirusTotal 上传流水线：dtapp/plugins 下的 release 插件共用，改动时四个仓库同步复制。
+# 插件差异项定义在 .cnb/plugin.yml（imports 注入为 ${PLUGIN_*}）：PLUGIN_DOWNLOAD_ICONS 含 virustotal 时才上传。
+# 本文件只把该版本 Release 里的全部产物提交给 VirusTotal 扫描，不产出任何制品。
+.virustotal_version_gate_exports: &virustotal_version_gate_exports
+  tag: INTERIOR_VERSION
+  version: INTERIOR_VERSION_NUMBER
+  prerelease: INTERIOR_PRERELEASE
+  version_type: INTERIOR_VERSION_TYPE
+  channel: INTERIOR_CHANNEL
+  version_base: INTERIOR_VERSION_BASE
+  version_pkg: INTERIOR_VERSION_PKG
+
+.release_virustotal_version_gate: &release_virustotal_version_gate
+  name: VirusTotal 版本门禁
+  runner:
+    tags: cnb:arch:amd64
+  stages:
+    - name: 解析版本号
+      image: docker.cnb.cool/dtapp/plugins/release-version:latest
+      settings:
+        mode: parse
+        version: ${version}
+        default_nightly: true # 仅影响空版本：为 true 时空版本等价于显式传 version: nightly；版本号非空时原样解析，不受该开关影响
+        fetch_tags: true
+      exports: *virustotal_version_gate_exports
+    - name: 通知版本门禁通过
+      type: cnb:resolve
+      options:
+        key: release-virustotal-version-gate
+        data:
+          tag: ${INTERIOR_VERSION}
+          version: ${INTERIOR_VERSION_NUMBER}
+          prerelease: ${INTERIOR_PRERELEASE}
+          version_type: ${INTERIOR_VERSION_TYPE}
+          channel: ${INTERIOR_CHANNEL}
+          version_base: ${INTERIOR_VERSION_BASE}
+          version_pkg: ${INTERIOR_VERSION_PKG}
+
+.virustotal_await_version_gate: &virustotal_await_version_gate
+  name: 等待版本门禁
+  type: cnb:await
+  options:
+    key: release-virustotal-version-gate
+  exports: *virustotal_version_gate_exports
+
+# 一次发布的 VirusTotal 流水线：版本门禁 → 按 SHA256SUMS 下载全部产物 → 查询并上传
+.trigger_release_virustotal: &trigger_release_virustotal
+  - *release_virustotal_version_gate
+
+  # 未开启 virustotal、未配置 VIRUSTOTAL_API_KEY、单个文件失败都只告警/跳过，不让发版失败。
+  - name: 上传 Release 产物到 VirusTotal
+    imports: ./.cnb/plugin.yml
+    runner:
+      tags: cnb:arch:amd64
+    stages:
+      - *virustotal_await_version_gate
+      - name: 上传 Release 产物到 VirusTotal
+        timeout: 60m
+        imports:
+          - https://cnb.cool/dtapp/envs/-/blob/main/virustotal.yml
+        allowFailure: true
+        script: |
+          set -eu
+          sh scripts/ci/upload-virustotal.sh --platform cnb --tag "${INTERIOR_VERSION}"
+
+'**':
+  # 自定义事件
+  web_trigger_release_virustotal: *trigger_release_virustotal
+  # API 请求事件（cnb:apply / cnb:trigger / OPENAPI）
+  api_trigger_release_virustotal: *trigger_release_virustotal

@@ -7,7 +7,7 @@ branding:
 
 inputs:
   with:
-    description: '额外分组：release / skill / fpk / wails3 / goreleaser，逗号或空格分隔可组合'
+    description: '额外分组：release / skill / virustotal / fpk / wails3 / goreleaser，逗号或空格分隔可组合'
     required: false
     default: ''
   root:
